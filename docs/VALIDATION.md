@@ -10,6 +10,7 @@ Updated 2026-12-01 (Asia/Shanghai).
 | ScreenCaptureKit desktop frames | Runtime verified on Mac | `swift run --package-path macos/PuraDeskHost puradesk-host --capture-test` observed 86 complete frames in a 3-second sample on the development Mac |
 | CGEvent input adapter | COMPILED | Runtime still requires Accessibility permission |
 | Harmony project | SDK_VERIFY | DevEco/Harmony SDK not installed in this workspace |
+| Three input layouts | SDK_VERIFY | ArkUI preview adds cycle and direct selection with a fixed upper pane. On device, verify key and trackpad sizes in each mode and reachability of the layout controls. |
 | Pura X Max half-fold detection | DEVICE_VERIFY | Verify posture callbacks, angle range, transitions and lifecycle |
 | Pura X Max crease coordinate | DEVICE_VERIFY | Compare API/window area with physical crease in all rotations |
 | HUKS persistent identity | SDK_VERIFY + DEVICE_VERIFY | Implement after selecting available SDK API level |
