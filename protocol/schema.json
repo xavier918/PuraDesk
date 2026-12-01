@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://puradesk.dev/protocol/v1/schema.json",
+  "title": "PuraDesk control envelope",
+  "type": "object",
+  "required": ["version", "requestId", "kind", "sentAtMs", "payload"],
+  "properties": {
+    "version": { "const": 1 },
+    "requestId": { "type": "string", "minLength": 1 },
+    "kind": {
+      "enum": ["hello", "pairRequest", "pairProof", "authChallenge", "authProof", "input", "ping", "pong", "quality", "error"]
+    },
+    "sentAtMs": { "type": "integer", "minimum": 0 },
+    "payload": { "type": "object" }
+  },
+  "additionalProperties": false
+}
+

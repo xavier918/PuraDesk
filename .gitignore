@@ -1,0 +1,9 @@
+.DS_Store
+.idea/
+.hvigor/
+**/build/
+**/.build/
+**/node_modules/
+local.properties
+oh-package-lock.json5
+

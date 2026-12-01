@@ -1,0 +1,10 @@
+{
+  "name": "puradesk",
+  "version": "0.1.0",
+  "description": "HarmonyOS client for PuraDesk",
+  "main": "",
+  "author": "PuraDesk contributors",
+  "license": "MIT",
+  "dependencies": {}
+}
+

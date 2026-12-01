@@ -1,0 +1,33 @@
+# PuraDesk
+
+HarmonyOS remote desktop for a Mac, designed around the Huawei Pura X Max half-fold posture. The upper pane is the live Mac desktop; the lower pane provides a MacBook-style keyboard and multitouch trackpad.
+
+This repository is in active V0.1 development. It contains a compiling Swift protocol/security baseline and an ArkTS UI/project scaffold; it does **not** yet expose a network control listener. That listener is deliberately gated on mutual authentication and encrypted transport.
+
+## Build
+
+```bash
+cd macos/PuraDeskHost
+swift test
+swift run puradesk-host --self-test
+```
+
+Open `harmony/` in a current DevEco Studio matching the configured HarmonyOS SDK. The local machine used for initialization has no HarmonyOS build toolchain, so ArkTS status is tracked as `SDK_VERIFY` in `docs/VALIDATION.md`.
+
+## Structure
+
+- `macos/PuraDeskHost`: protocol library and Mac host capability/security baseline
+- `harmony`: ArkTS/ArkUI native client scaffold
+- `protocol`: language-neutral wire schema
+- `docs`: upstream analysis and validation evidence
+
+Read [PRD.md](PRD.md), [ARCHITECTURE.md](ARCHITECTURE.md), [ROADMAP.md](ROADMAP.md), and [docs/REFERENCE_ANALYSIS.md](docs/REFERENCE_ANALYSIS.md) before implementing network or platform features.
+
+## Security posture
+
+PuraDesk identifies peers by persistent device ID and pinned public key, never by IP. Discovery and connection are separate. The architecture supports manual IP/DNS endpoints and future LAN, VPN, P2P and relay transports, but prohibits an unauthenticated remote-control port on any network.
+
+## License
+
+MIT. The reference project [Duo Mac](https://github.com/Fume-Finance/duo-mac) is also MIT; see the independent analysis for reuse decisions.
+

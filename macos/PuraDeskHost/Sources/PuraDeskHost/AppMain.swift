@@ -1,0 +1,40 @@
+import CryptoKit
+import Foundation
+import PuraDeskProtocol
+
+@main
+enum PuraDeskHostMain {
+    static func main() async throws {
+        let support = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Application Support/PuraDesk", isDirectory: true)
+        let identity = try IdentityStore.loadOrCreate(at: support.appendingPathComponent("identity.json"))
+        let publicIdentity = try identity.publicIdentity
+
+        if CommandLine.arguments.contains("--self-test") {
+            let challenge = Data(SHA256.hash(data: Data("puradesk-self-test".utf8)))
+            let signature = try PairingProof.sign(challenge: challenge, identity: identity)
+            guard try PairingProof.verify(
+                challenge: challenge,
+                signature: signature,
+                publicKey: publicIdentity.publicKey
+            ) else { throw SelfTestError.signatureFailure }
+            let frame = try WireCodec.encode(channel: .control, payload: Data("ok".utf8))
+            guard try WireCodec.decode(frame).1 == Data("ok".utf8) else { throw SelfTestError.codecFailure }
+            print("self-test: identity, mutual-auth primitives and framing OK")
+            return
+        }
+
+        print("PuraDesk host MVP")
+        print("device-id: \(publicIdentity.id.uuidString)")
+        print("public-key-sha256: \(SHA256.hash(data: publicIdentity.publicKey).compactMap { String(format: "%02x", $0) }.joined())")
+        print("accessibility: \(InputController().hasPermission ? "granted" : "required")")
+        do {
+            for display in try await ScreenCaptureProbe.displays() { print(display) }
+        } catch {
+            print("screen-capture: permission required or unavailable (\(error))")
+        }
+        print("network listener is intentionally disabled until TLS mutual-auth integration is complete.")
+    }
+}
+
+enum SelfTestError: Error { case signatureFailure, codecFailure }
