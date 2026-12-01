@@ -1,5 +1,7 @@
 # PuraDesk product requirements
 
+See [hover layout and input specification](docs/HOVER_INPUT.md) for the foldable interaction requirements.
+
 ## Product statement
 
 PuraDesk turns a Huawei Pura X Max in half-fold posture into a private remote Mac: live macOS desktop above the crease, MacBook-style keyboard and multitouch trackpad below it. The first milestone is a LAN-only engineering MVP; the architecture must later support VPN, P2P and relay transports without changing UI or session logic.
