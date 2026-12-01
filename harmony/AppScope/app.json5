@@ -1,0 +1,8 @@
+{
+  "app": {
+    "bundleName": "com.xavier918.puradesk",
+    "vendor": "PuraDesk",
+    "versionCode": 100,
+    "versionName": "0.1.0"
+  }
+}
