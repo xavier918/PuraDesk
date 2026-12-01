@@ -7,6 +7,7 @@ Updated 2026-12-01 (Asia/Shanghai).
 | Swift protocol library | COMPILED | 3 Swift Testing tests passed on macOS/Xcode 26.6 |
 | Persistent host ID/P-256 proof | COMPILED | `puradesk-host --self-test` passed |
 | ScreenCaptureKit enumeration | COMPILED | Runtime still requires Screen Recording permission |
+| ScreenCaptureKit desktop frames | Runtime verified on Mac | `swift run --package-path macos/PuraDeskHost puradesk-host --capture-test` observed 86 complete frames in a 3-second sample on the development Mac |
 | CGEvent input adapter | COMPILED | Runtime still requires Accessibility permission |
 | Harmony project | SDK_VERIFY | DevEco/Harmony SDK not installed in this workspace |
 | Pura X Max half-fold detection | DEVICE_VERIFY | Verify posture callbacks, angle range, transitions and lifecycle |

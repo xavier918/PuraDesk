@@ -5,6 +5,17 @@ import PuraDeskProtocol
 @main
 enum PuraDeskHostMain {
     static func main() async throws {
+        if CommandLine.arguments.contains("--capture-test") {
+            do {
+                let count = try await ScreenCaptureProbe.countFrames()
+                print("capture-test: \(count) complete desktop frames")
+                return
+            } catch {
+                FileHandle.standardError.write(Data("capture-test failed: \(error)\n".utf8))
+                Foundation.exit(EXIT_FAILURE)
+            }
+        }
+
         let support = FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent("Library/Application Support/PuraDesk", isDirectory: true)
         let identity = try IdentityStore.loadOrCreate(at: support.appendingPathComponent("identity.json"))
