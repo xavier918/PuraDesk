@@ -4,6 +4,7 @@ import { fileIo, picker } from '@kit.CoreFileKit';
 import { image } from '@kit.ImageKit';
 import { http } from '@kit.NetworkKit';
 import { Endpoint } from '../model/Models';
+import { DisplaySelection, SharedDisplays } from '../model/SharedDisplays';
 
 export interface DiagnosticProfile {
   host: string;
@@ -81,14 +82,38 @@ export class LanDiagnostic {
 
   async preview(endpoint: Endpoint, profile: DiagnosticProfile, active: () => boolean,
     viewport: () => PreviewViewport, resizing: (pending: boolean) => void,
-    show: (frame: image.PixelMap, applicationId: string, sourceMode: string) => void): Promise<void> {
+    show: (frame: image.PixelMap, applicationId: string, sourceMode: string) => void,
+    selection: DisplaySelection): Promise<void> {
     await this.withCredentials(endpoint, profile, async (address, options) => {
+      const initial = await this.readDisplays(address, options);
+      if (initial) { selection.update(initial); }
       options.expectDataType = http.HttpDataType.ARRAY_BUFFER;
       options.maxLimit = 1024 * 1024;
       let requested = '';
-      let dynamic = true;
+      let dynamic = initial === undefined;
       let retries = 0;
+      let refreshDisplaysAt = Date.now() + 2500;
+      let selected = initial?.selected ?? 0;
+      let attemptedDisplay = 0;
       while (active()) {
+        const desired = selection.requested();
+        if (initial && desired !== attemptedDisplay) {
+          attemptedDisplay = desired;
+          if (desired > 0 && desired !== selected) {
+            options.method = http.RequestMethod.POST;
+            const result = await this.request(`${address}/v1/displays/select?id=${desired}`, options);
+            options.method = http.RequestMethod.GET;
+            if (result.responseCode === 403) { throw new Error('sharing-revoked'); }
+            if (result.responseCode === 204) { selected = desired; }
+            refreshDisplaysAt = 0;
+          }
+        }
+        if (initial && Date.now() >= refreshDisplaysAt) {
+          const catalog = await this.readDisplays(address, options);
+          if (catalog) { selected = catalog.selected; selection.update(catalog); }
+          refreshDisplaysAt = Date.now() + 2500;
+        }
+        if (!active()) { break; }
         const size = viewport();
         const geometry = size.width + 'x' + size.height;
         if (dynamic && size.width >= 240 && size.height >= 240 && geometry !== requested) {
@@ -116,7 +141,14 @@ export class LanDiagnostic {
         }
         const response = await this.request(address + '/v1/video/frame.jpg', options);
         if (!active()) { break; }
-        if (response.responseCode === 503 && dynamic && requested && retries < 14) {
+        if (response.responseCode === 403) { throw new Error('sharing-revoked'); }
+        if (initial && response.responseCode === 409) {
+          selection.waiting('Mac 暂未共享屏幕');
+          await new Promise<void>((resolve) => { setTimeout(resolve, 450); });
+          continue;
+        }
+        if (response.responseCode === 503 && (initial || (dynamic && requested)) && retries < 14) {
+          if (initial) { selection.waiting('正在获取共享屏幕…'); }
           retries += 1;
           await new Promise<void>((resolve) => { setTimeout(resolve, 350); });
           continue;
@@ -136,8 +168,14 @@ export class LanDiagnostic {
             const id = name ? headers[name] : '';
             const modeHeader = Object.keys(headers).find((key) => key.toLowerCase() === 'x-puradesk-display-mode');
             const mode = modeHeader ? headers[modeHeader] : '';
+            const displayHeader = Object.keys(headers).find((key) => key.toLowerCase() === 'x-puradesk-display-id');
+            const current = displayHeader ? Number(headers[displayHeader]) : 0;
             const latest = viewport();
-            if (!dynamic || !requested || geometry === latest.width + 'x' + latest.height) {
+            if (initial && selection.requested() !== attemptedDisplay) {
+              await frame.release();
+            } else if (!dynamic || !requested || geometry === latest.width + 'x' + latest.height) {
+              if (initial && current > 0 && current !== selected) { refreshDisplaysAt = 0; }
+              retries = 0;
               show(frame, /^[A-Za-z0-9.-]{1,160}$/.test(id) ? id : '', /^\d+x\d+$/.test(mode) ? mode : '');
               resizing(false);
             } else {
@@ -154,6 +192,26 @@ export class LanDiagnostic {
     });
   }
 
+  private async readDisplays(address: string, options: http.HttpRequestOptions): Promise<SharedDisplays | undefined> {
+    const format = options.expectDataType;
+    options.expectDataType = http.HttpDataType.STRING;
+    try {
+      const response = await this.request(address + '/v1/displays', options);
+      if (response.responseCode === 404) { return undefined; }
+      if (response.responseCode === 403) { throw new Error('sharing-revoked'); }
+      if (response.responseCode !== 200 || typeof response.result !== 'string') {
+        throw new Error('Invalid display catalog');
+      }
+      const catalog = JSON.parse(response.result) as SharedDisplays;
+      if (!Array.isArray(catalog.displays) || !Number.isInteger(catalog.selected)) {
+        throw new Error('Invalid display catalog');
+      }
+      return catalog;
+    } finally {
+      options.expectDataType = format;
+    }
+  }
+
   private async withCredentials(endpoint: Endpoint, profile: DiagnosticProfile,
     operation: (address: string, options: http.HttpRequestOptions) => Promise<void>): Promise<void> {
     if (!/^(?:[a-zA-Z0-9-]+\.)*[a-zA-Z0-9-]+$/.test(endpoint.host) ||
@@ -161,8 +219,9 @@ export class LanDiagnostic {
       throw new Error('Invalid endpoint');
     }
     const directory = this.context.tempDir;
-    const keyPath = `${directory}/puradesk-probe.key`;
-    const certPath = `${directory}/puradesk-probe.pem`;
+    const suffix = Date.now().toString() + '-' + Math.random().toString().slice(2);
+    const keyPath = `${directory}/puradesk-${suffix}.key`;
+    const certPath = `${directory}/puradesk-${suffix}.pem`;
     try {
       this.writeFile(keyPath, profile.key);
       this.writeFile(certPath, profile.cert);

@@ -3,6 +3,7 @@ import { BusinessError } from '@kit.BasicServicesKit';
 import { image } from '@kit.ImageKit';
 import { InputGlyph, InputGlyphKind } from '../components/InputGlyph';
 import { ApplicationShortcuts, ShortcutHint, shortcutsFor } from '../model/ApplicationShortcuts';
+import { SharedDisplay, SharedDisplays } from '../model/SharedDisplays';
 import { Trackpad } from '../components/Trackpad';
 import { VirtualKeyboard } from '../components/VirtualKeyboard';
 import { DiagnosticProfile, diagnosticFailure, LanDiagnostic } from '../services/LanDiagnostic';
@@ -33,6 +34,11 @@ struct Index {
   @State private sourceMode: string = '';
   @State private adjustingDisplay: boolean = false;
   @State private showDisplayInfo: boolean = false;
+  @State private sharedDisplays: SharedDisplay[] = [];
+  @State private managedMirror: boolean = false;
+  @State private selectedDisplay: number = 0;
+  @State private showingDisplays: boolean = false;
+  private requestedDisplay: number = 0;
   private foregroundApplicationId: string = '';
   private posture: DesktopPosture = DesktopPosture.Unknown;
   private stopWatchingPosture?: () => void;
@@ -56,7 +62,7 @@ struct Index {
     if (!this.showingConnection || this.checking) { return; }
     try {
       const profile = this.diagnostic().loadSavedProfile();
-      if (profile && (!this.profile || profile.pin !== this.profile.pin)) {
+      if (profile && (!this.profile || (profile.pin !== this.profile.pin || profile.cert !== this.profile.cert))) {
         this.setProfile(profile);
       } else if (!profile) {
         this.status = '请先导入诊断配置，再连接 Mac';
@@ -122,12 +128,28 @@ struct Index {
             this.applicationShortcuts = shortcutsFor(applicationId);
             if (!this.applicationShortcuts) { this.showingShortcuts = false; }
           }
+        }, {
+          requested: () => this.requestedDisplay,
+          update: (catalog: SharedDisplays) => {
+            this.managedMirror = true;
+            this.sharedDisplays = catalog.displays;
+            this.selectedDisplay = catalog.selected;
+            if (this.requestedDisplay > 0 && !catalog.displays.some((display) => display.id === this.requestedDisplay)) {
+              this.requestedDisplay = 0;
+            }
+          },
+          waiting: (reason: string) => {
+            this.status = reason;
+            this.desktopFrame = undefined;
+          }
         });
     } catch (error) {
       if (this.previewing) {
         const failure = error as BusinessError;
         if (failure.message === 'display-resize-failed') {
           this.status = 'Mac 无法调整副屏，请检查显示提供器';
+        } else if (failure.message === 'sharing-revoked') {
+          this.status = 'Mac 已撤销此设备的共享权限';
         } else {
           this.status = failure.message === 'preview-unavailable' ? 'Mac 尚未提供画面，请检查录屏权限' :
             diagnosticFailure(failure);
@@ -144,6 +166,11 @@ struct Index {
       this.showDisplayInfo = false;
       this.adjustingDisplay = false;
       this.sourceMode = '';
+      this.managedMirror = false;
+      this.sharedDisplays = [];
+      this.selectedDisplay = 0;
+      this.requestedDisplay = 0;
+      this.showingDisplays = false;
     }
   }
 
@@ -210,7 +237,7 @@ struct Index {
           .fontSize(12).fontColor('#F1EDF9')
       }
       if (this.sourceMode) {
-        Text('Mac 副屏 ' + this.sourceMode.replace('x', ' × '))
+        Text((this.managedMirror ? 'Mac 源屏幕 ' : 'Mac 副屏 ') + this.sourceMode.replace('x', ' × '))
           .fontSize(12).fontColor('#D8CBF2')
       }
     }.padding(8).borderRadius(7).backgroundColor('#E8242B32')
@@ -249,6 +276,45 @@ struct Index {
   }
 
   @Builder
+  screenPickerButton() {
+    Button('屏幕').fontSize(12).height(32).backgroundColor('#E828353D')
+      .accessibilityText('选择共享屏幕')
+      .onClick(() => { this.showingDisplays = !this.showingDisplays; this.showingShortcuts = false; })
+  }
+
+  @Builder
+  screenPicker() {
+    Column({ space: 6 }) {
+      Row() {
+        Text('Mac 共享屏幕').fontSize(16).fontColor(Color.White)
+        Blank()
+        Button('关闭').fontSize(12).height(30).backgroundColor('#28353D')
+          .onClick(() => { this.showingDisplays = false; })
+      }.width('100%')
+      if (this.sharedDisplays.length === 0) {
+        Text('请在 Mac 上选择允许共享的屏幕').fontSize(12).fontColor('#AAB2C0')
+      }
+      ForEach(this.sharedDisplays, (display: SharedDisplay) => {
+        Button({ type: ButtonType.Normal }) {
+          Row() {
+            Text(display.name).fontSize(13).fontColor(Color.White).maxLines(1).layoutWeight(1)
+            Text(display.width + ' × ' + display.height).fontSize(11).fontColor('#E5EDF2')
+          }.width('100%').padding({ left: 8, right: 8 })
+        }.height(36).width('100%').borderRadius(7)
+          .backgroundColor(display.id === this.selectedDisplay ? '#6F5199' : '#28353D')
+          .onClick(() => {
+            if (display.id !== this.selectedDisplay) {
+              this.requestedDisplay = display.id;
+              this.status = '正在切换屏幕…';
+              this.desktopFrame = undefined;
+            }
+            this.showingDisplays = false;
+          })
+      }, (display: SharedDisplay) => display.id.toString())
+    }.width('85%').constraintSize({ maxWidth: 360 }).padding(12).borderRadius(10).backgroundColor('#FA242B32')
+  }
+
+  @Builder
   layoutOption(label: string, layout: InputLayout, glyph: InputGlyphKind) {
     Button({ type: ButtonType.Normal }) {
       InputGlyph({ kind: glyph })
@@ -280,17 +346,7 @@ struct Index {
         } else if (this.desktopFrame) {
           Image(this.desktopFrame).width('100%').height('100%')
             .objectFit(ImageFit.Contain)
-          if (this.fullscreenDesktop) {
-            Column() {
-              Blank()
-              Row({ space: 6 }) {
-                if (this.showDisplayInfo) { this.displayInfo() }
-                Blank()
-                this.displayButton()
-              }.width('100%')
-            }.width('100%').height('100%').padding({ left: 12, right: 12, bottom: 28 })
-              .hitTestBehavior(HitTestMode.Transparent)
-          } else if (this.showDisplayInfo) {
+          if (!this.fullscreenDesktop && this.showDisplayInfo) {
             Column() {
               this.displayInfo()
               Blank()
@@ -313,6 +369,23 @@ struct Index {
         } else {
           Text(this.status).fontSize(14).fontColor('#AAB2C0')
         }
+        if (this.fullscreenDesktop && this.previewing) {
+          Column() {
+            Blank()
+            Row({ space: 6 }) {
+              if (this.showDisplayInfo && this.desktopFrame) { this.displayInfo() }
+              Blank()
+              if (this.managedMirror) { this.screenPickerButton() }
+              if (this.applicationShortcuts) {
+                Button('快捷键').fontSize(12).height(32).backgroundColor('#E828353D')
+                  .onClick(() => { this.showingShortcuts = !this.showingShortcuts; this.showingDisplays = false; })
+              }
+              this.displayButton()
+            }.width('100%')
+          }.width('100%').height('100%').padding({ left: 12, right: 12, bottom: 28 })
+            .hitTestBehavior(HitTestMode.Transparent)
+        }
+        if (this.showingDisplays) { this.screenPicker() }
         if (this.adjustingDisplay) {
           this.resizeIndicator()
         }
@@ -336,13 +409,14 @@ struct Index {
               .accessibilityText('当前布局：' + this.layoutTitle() + '，点击切换')
               .onClick(() => this.cycleLayout())
             if (this.previewing && this.applicationShortcuts) {
-              Button(this.applicationShortcuts.name + '快捷键').fontSize(12)
+              Button('快捷键').fontSize(12)
                 .height(32).backgroundColor('#28353D')
-                .onClick(() => this.showingShortcuts = !this.showingShortcuts)
+                .onClick(() => { this.showingShortcuts = !this.showingShortcuts; this.showingDisplays = false; })
             }
           }
           Blank()
           if (this.previewing) {
+            if (this.managedMirror) { this.screenPickerButton() }
             this.displayButton()
             Button('尺寸').fontSize(12).height(32).backgroundColor('#28353D')
               .onClick(() => this.showDisplayInfo = !this.showDisplayInfo)

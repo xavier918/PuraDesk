@@ -4,8 +4,21 @@ import PuraDeskProtocol
 
 @main
 enum PuraDeskHostMain {
-    static func main() async throws {
+    @MainActor static func main() async throws {
         let arguments = Array(CommandLine.arguments.dropFirst())
+        if Bundle.main.bundleIdentifier == "com.xavier918.puradesk.mac", arguments.count <= 1,
+           arguments.first?.hasPrefix("--") != true {
+            MirrorManager.launchApp(address: arguments.first)
+            return
+        }
+        if arguments == ["--physical-displays-json"] {
+            try FileHandle.standardOutput.write(contentsOf: JSONEncoder().encode(MirrorDisplay.available()))
+            return
+        }
+        if arguments.count == 3, arguments.first == "--manage-mirror" {
+            MirrorManager.run(directory: URL(fileURLWithPath: arguments[1], isDirectory: true), endpoint: arguments[2])
+            return
+        }
         if arguments == ["--frontmost-app"] {
             print(ForegroundApplication.bundleID())
             return
@@ -15,12 +28,15 @@ enum PuraDeskHostMain {
             return
         }
         if arguments.first == "--capture-jpeg" {
-            guard arguments.count == 2 || (arguments.count == 3 && UInt32(arguments[2]) != nil) else {
-                FileHandle.standardError.write(Data("Usage: puradesk-host --capture-jpeg <path> [displayID]\n".utf8))
+            guard arguments.count == 2 || ((3...4).contains(arguments.count) && UInt32(arguments[2]) != nil) else {
+                FileHandle.standardError.write(Data("Usage: puradesk-host --capture-jpeg <path> [displayID [displayUUID]]\n".utf8))
                 Foundation.exit(EXIT_FAILURE)
             }
             do {
-                let displayID = arguments.count == 3 ? UInt32(arguments[2]) : nil
+                let displayID = arguments.count >= 3 ? UInt32(arguments[2]) : nil
+                if arguments.count == 4, !MirrorDisplay.available().contains(where: { $0.id == displayID && $0.identity == arguments[3] }) {
+                    throw DesktopPreview.Failure.displayUnavailable
+                }
                 try await DesktopPreview.publish(to: URL(fileURLWithPath: arguments[1]), displayID: displayID)
                 return
             } catch {

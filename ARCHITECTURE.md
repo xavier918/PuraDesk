@@ -37,6 +37,10 @@ Each installation creates a stable UUID and P-256 key pair. The intended pairing
 
 The checked-in Mac prototype verifies P-256 signing and persistence. Keychain/HUKS storage, transcript key derivation and transport binding are not yet marked complete.
 
+## LAN mirror preview
+
+A local Mac manager controls a private session policy containing the display UUID allowlist, default source, and named device grants. The development HTTPS transport authenticates the client certificate and checks its public key against the current policy on every request. Each granted device has an independent source selection. Display catalog and selection use control requests, and the preview fetches JPEG frames with separate requests. The server checks that the selected active screen is still authorized before delivering each frame. ScreenCaptureKit captures existing displays without modifying their modes. See the [story](docs/story/mac-mirror-story.md) for the current acceptance boundaries.
+
 ## Platform adapters
 
 - macOS: ScreenCaptureKit, VideoToolbox, CGEvent, Network.framework, Keychain.

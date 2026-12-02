@@ -1,0 +1,180 @@
+import { execFile, spawn } from 'node:child_process';
+import { createHash, X509Certificate } from 'node:crypto';
+import { mkdirSync, readFileSync, rmSync, writeFileSync, renameSync } from 'node:fs';
+import { join } from 'node:path';
+import { promisify } from 'node:util';
+
+const run = promisify(execFile);
+const deviceID = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
+const publicKeyPin = (key) => createHash('sha256').update(key.export({ format: 'der', type: 'spki' })).digest('base64');
+
+export function managedMirror({ workspace, executable, host, port, ca, pin, expiresAt, headless }) {
+  const settings = join(workspace, 'policy.json');
+  const grants = new Map();
+  const selections = new Map();
+  const captures = new Map();
+  let generation = 0;
+  let catalog = [];
+  let refreshAt = 0;
+  let refresh;
+  let closed = false;
+  let provisioning = false;
+  const manager = headless ? undefined : spawn(executable, ['--manage-mirror', workspace, `${host}:${port}`],
+    { stdio: 'inherit' });
+
+  function policy() {
+    try {
+      const data = JSON.parse(readFileSync(settings, 'utf8'));
+      if (Array.isArray(data.devices) && Array.isArray(data.displays)) return data;
+    } catch { /* No policy means no grants or capture sources. */ }
+    return { devices: [], displays: [] };
+  }
+
+  async function provision() {
+    if (closed || provisioning) return;
+    provisioning = true;
+    try {
+      for (const device of policy().devices.slice(0, 12)) {
+        if (closed) return;
+        if (!device.allowed || !deviceID.test(device.id) || grants.has(device.id)) continue;
+        const directory = join(workspace, device.id);
+        const openssl = (...args) => run('/usr/bin/openssl', args, { cwd: directory, timeout: 5000 });
+        const profile = join(directory, 'puradesk-probe.json');
+        try {
+          mkdirSync(directory, { recursive: true, mode: 0o700 });
+          writeFileSync(join(directory, 'client.ext'), 'basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature\nextendedKeyUsage=clientAuth\nauthorityKeyIdentifier=keyid\n');
+          await openssl('req', '-new', '-newkey', 'rsa:2048', '-nodes', '-subj', `/CN=${device.id}`,
+            '-keyout', 'client.key', '-out', 'client.csr');
+          await openssl('x509', '-req', '-sha256', '-days', '1', '-in', 'client.csr', '-extfile', 'client.ext',
+            '-CA', join(workspace, 'ca.pem'), '-CAkey', join(workspace, 'ca.key'), '-CAcreateserial', '-out', 'client.pem');
+          const cert = readFileSync(join(directory, 'client.pem'), 'utf8');
+          if (closed || !policy().devices.some((entry) => entry.id === device.id && entry.allowed)) continue;
+          const client = new X509Certificate(cert);
+          writeFileSync(`${profile}.new`, JSON.stringify({ host, port, ca, pin, cert,
+            key: readFileSync(join(directory, 'client.key'), 'utf8'), expiresAt: Math.min(expiresAt, Date.parse(client.validTo))
+          }), { mode: 0o600 });
+          renameSync(`${profile}.new`, profile);
+          grants.set(device.id, publicKeyPin(client.publicKey));
+        } catch (error) {
+          console.error(`Could not issue a mirror profile: ${error.code ?? 'openssl failure'}`);
+        }
+      }
+    } finally {
+      provisioning = false;
+    }
+  }
+
+  async function displays() {
+    if (Date.now() < refreshAt) return catalog;
+    refresh ??= run(executable, ['--physical-displays-json'], { timeout: 2500, maxBuffer: 32768 })
+      .then(({ stdout }) => { catalog = JSON.parse(stdout); })
+      .catch(() => { catalog = []; })
+      .finally(() => { refreshAt = Date.now() + 1000; refresh = undefined; });
+    await refresh;
+    return catalog;
+  }
+
+  function stopCapture(id) {
+    const capture = captures.get(id);
+    if (!capture) return;
+    captures.delete(id);
+    capture.child.kill();
+  }
+
+  function captureFor({ id, identity }) {
+    const current = captures.get(identity);
+    if (current?.id === id) {
+      current.lastRequest = Date.now();
+      return current;
+    }
+    stopCapture(identity);
+    const file = join(workspace, `mirror-${++generation}.jpg`);
+    const child = spawn(executable, ['--capture-jpeg', file, String(id), identity], { stdio: ['ignore', 'ignore', 'inherit'] });
+    const capture = { child, file, id, lastRequest: Date.now() };
+    const cleanup = () => {
+      if (captures.get(identity) === capture) captures.delete(identity);
+      rmSync(file, { force: true });
+      rmSync(`${file}.app-id`, { force: true });
+    };
+    child.once('error', cleanup);
+    child.once('exit', cleanup);
+    captures.set(identity, capture);
+    return capture;
+  }
+
+  const timer = setInterval(() => {
+    void provision();
+    const allowed = policy().displays;
+    for (const [id, capture] of captures) {
+      if (!allowed.includes(id) || Date.now() - capture.lastRequest > 6000) stopCapture(id);
+    }
+  }, 400).unref();
+
+  function authorization(cert, settings) {
+    if (!cert?.raw) return undefined;
+    const key = publicKeyPin(new X509Certificate(cert.raw).publicKey);
+    return settings.devices.find(({ id, allowed }) => allowed && grants.get(id) === key);
+  }
+
+  async function handle(request, response, cert) {
+    const url = new URL(request.url, 'http://localhost');
+    if (closed || !authorization(cert, policy())) { response.writeHead(403).end(); return; }
+    const available = url.pathname === '/v1/probe' ? [] : await displays();
+    const settings = policy();
+    const device = authorization(cert, settings);
+    if (closed || !device) { response.writeHead(403).end(); return; }
+    const allowed = available.filter((screen) => settings.displays.includes(screen.identity));
+    const selected = allowed.find((screen) => screen.identity === selections.get(device.id)) ??
+      allowed.find((screen) => screen.identity === settings.preferred) ?? allowed[0];
+    if (request.method === 'GET' && url.pathname === '/v1/probe') {
+      response.writeHead(200, { 'Content-Type': 'text/plain' }).end('puradesk-probe-v1');
+    } else if (request.method === 'GET' && url.pathname === '/v1/displays') {
+      response.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+      response.end(JSON.stringify({ displays: allowed.map(({ identity, ...display }) => display), selected: selected?.id ?? 0 }));
+    } else if (request.method === 'POST' && url.pathname === '/v1/displays/select') {
+      request.resume();
+      const target = allowed.find((screen) => String(screen.id) === url.searchParams.get('id'));
+      if (!target) { response.writeHead(404).end(); return; }
+      selections.set(device.id, target.identity);
+      response.writeHead(204).end();
+    } else if (request.method === 'GET' && url.pathname === '/v1/video/frame.jpg') {
+      if (!selected) { response.writeHead(409).end(); return; }
+      const capture = captureFor(selected);
+      try {
+        const frame = readFileSync(capture.file);
+        let app = '';
+        try { app = readFileSync(`${capture.file}.app-id`, 'utf8').trim(); } catch { /* Frame may precede app context. */ }
+        response.writeHead(200, {
+          'Content-Type': 'image/jpeg', 'Cache-Control': 'no-store', 'Content-Length': frame.length,
+          'x-puradesk-foreground': /^[A-Za-z0-9.-]{1,160}$/.test(app) ? app : '',
+          'x-puradesk-display-id': String(selected.id),
+          'x-puradesk-display-mode': `${selected.width}x${selected.height}`
+        }).end(frame);
+      } catch {
+        response.writeHead(503).end();
+      }
+    } else {
+      response.writeHead(404).end();
+    }
+  }
+
+  return {
+    handle(request, response, cert) {
+      void handle(request, response, cert).catch(() => {
+        if (!response.headersSent) response.writeHead(503);
+        response.end();
+      });
+    },
+    onManagerExit(callback) {
+      manager?.once('error', callback);
+      manager?.once('exit', callback);
+    },
+    close() {
+      if (closed) return;
+      closed = true;
+      clearInterval(timer);
+      for (const id of captures.keys()) stopCapture(id);
+      manager?.kill();
+    }
+  };
+}

@@ -16,7 +16,8 @@ See the [active V0.1 task list](docs/story/v0.1-task-list.md) for current progre
 - [x] ScreenCaptureKit and Accessibility capability probes
 - [x] ArkUI half-screen desktop/keyboard/trackpad shell
 - [x] Manual IP/DNS/port model and discovery separation
-- [ ] mTLS/Noise-style authenticated LAN transport and pairing UI
+- [x] LAN mirror prototype with mTLS, source selection and revocable session grants
+- [ ] Durable pairing and persistent device trust
 - [ ] H.264 capture/encode/decode path
 - [ ] End-to-end pointer, keyboard and shortcuts
 - [ ] Real Pura X Max fold/crease validation

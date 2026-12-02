@@ -7,7 +7,7 @@
 
 HarmonyOS remote desktop for a Mac, designed around the Huawei Pura X Max half-fold posture. The upper pane is the live Mac desktop; the lower pane provides a MacBook-style keyboard and multitouch trackpad.
 
-This repository is in active V0.1 development. It contains a compiling Swift protocol/security baseline and an ArkTS UI/project scaffold; it does **not** yet expose a network control listener. That listener is deliberately gated on mutual authentication and encrypted transport.
+This repository is in active V0.1 development. The LAN preview uses mutual TLS to deliver JPEG frames and to select an authorized physical display. Network keyboard and pointer input are pending.
 
 ## 项目进度
 
@@ -21,9 +21,15 @@ swift test
 swift run puradesk-host --self-test
 ```
 
-Open `harmony/` in a current DevEco Studio matching the configured HarmonyOS SDK. The local machine used for initialization has no HarmonyOS build toolchain, so ArkTS status is tracked as `SDK_VERIFY` in `docs/VALIDATION.md`.
+Open `harmony/` in DevEco Studio with the matching HarmonyOS SDK. See the [validation ledger](docs/VALIDATION.md) for build and real-device results.
 
-## Structure
+## Mac mirror app
+
+Run `./scripts/build-mac-app.sh` to build the local development app. Open the printed `.app` path, allow Screen Recording in macOS, and restart the app if prompted. In PuraDesk, check the displays to share, choose a default, and add a named device. Export its short-lived configuration privately and import it on HarmonyOS. Choose **显示桌面**, then use **屏幕** to select from the Mac's allowlist. Use **撤销** on the Mac to end one device's access. Quitting the app ends the session, and a new launch requires a new device configuration. The app listens only on the selected private LAN address. If the Mac has multiple private addresses, pass the desired address via `open -a /absolute/path/PuraDesk.app --args <private-IPv4>`.
+
+Mirroring shows the selected physical display in its native proportions with the complete desktop visible. The phone retains its fullscreen and half-fold layouts. The separate virtual-display experiment below changes the actual size of an extended desktop.
+
+## Diagnostics and workspace layout
 
 For the development-only desktop preview, build the Swift host with
 `swift build --package-path macos/PuraDeskHost`, then run

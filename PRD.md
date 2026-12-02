@@ -19,6 +19,14 @@ PuraDesk turns a Huawei Pura X Max in half-fold posture into a private remote Ma
 4. Control and video have independent queues and flow control. Control remains responsive when video drops frames.
 5. A half-fold layout uses a platform-provided crease when verified; until then, a visible fallback split is adjustable and explicitly reported.
 
+## Display sharing scope
+
+- The Mac app controls the set of shareable physical displays, the default source, and grants for named devices. The HarmonyOS client can switch within that set in fullscreen and half-fold layouts.
+- Mirror the original desktop at the source aspect ratio. Preserve the complete frame when the phone rotates. Adaptive extended-display sizing is available as a separate experiment.
+- Use the Mac foreground application's identity to show the corresponding shortcuts. Remote keyboard, pointer and shortcut execution have their own acceptance gate.
+
+See the [physical display mirroring story](docs/story/mac-mirror-story.md).
+
 ## Security requirements
 
 - Persist P-256 device keys (Mac Keychain planned; Harmony HUKS planned) and random UUID device IDs.
