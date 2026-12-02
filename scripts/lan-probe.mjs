@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { execFileSync, spawn } from 'node:child_process';
-import { createHash, X509Certificate } from 'node:crypto';
-import { mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { createHash, createPrivateKey, X509Certificate } from 'node:crypto';
+import { existsSync, lstatSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:https';
 import { isIPv4 } from 'node:net';
 import { networkInterfaces, tmpdir } from 'node:os';
@@ -41,18 +41,13 @@ if (!isIPv4(host ?? '') || !shared || !isLocal || !Number.isInteger(port) || por
 
 process.umask(0o077);
 const workspace = workspaceOption?.slice('--workspace='.length) ?? mkdtempSync(join(tmpdir(), 'puradesk-lan-probe-'));
-const workspaceAttributes = statSync(workspace);
+const workspaceAttributes = lstatSync(workspace);
 if (!workspaceAttributes.isDirectory() || workspaceAttributes.uid !== process.getuid() || (workspaceAttributes.mode & 0o077)) {
   throw new Error('The PuraDesk session directory must be private to the current user');
 }
 const openssl = (...args) => execFileSync('/usr/bin/openssl', args, { cwd: workspace, stdio: 'pipe' });
 const read = (name) => readFileSync(join(workspace, name), 'utf8');
 const write = (name, value) => writeFileSync(join(workspace, name), value, { mode: 0o600 });
-openssl('req', '-new', '-newkey', 'rsa:2048', '-nodes',
-  '-x509', '-sha256', '-days', '1', '-subj', '/CN=PuraDesk Diagnostic CA',
-  '-addext', 'basicConstraints=critical,CA:TRUE', '-addext', 'keyUsage=critical,keyCertSign,cRLSign',
-  '-addext', 'subjectKeyIdentifier=hash', '-keyout', 'ca.key', '-out', 'ca.pem');
-
 function issue(name, purpose, subjectAltName = '') {
   openssl('req', '-new', '-newkey', 'rsa:2048', '-nodes',
     '-subj', `/CN=PuraDesk ${name}`, '-keyout', `${name}.key`, '-out', `${name}.csr`);
@@ -61,7 +56,34 @@ function issue(name, purpose, subjectAltName = '') {
     '-CA', 'ca.pem', '-CAkey', 'ca.key', '-CAcreateserial', '-out', `${name}.pem`);
 }
 
-issue('host', 'serverAuth', `subjectAltName=IP:${host}\n`);
+function reusableTrust() {
+  if (!managed) return false;
+  try {
+    const authority = new X509Certificate(read('ca.pem'));
+    const server = new X509Certificate(read('host.pem'));
+    const now = Date.now();
+    return authority.ca && server.checkIP(host) && server.verify(authority.publicKey) &&
+      [authority, server].every((entry) => Date.parse(entry.validFrom) <= now && Date.parse(entry.validTo) > now) &&
+      authority.checkPrivateKey(createPrivateKey(read('ca.key'))) &&
+      server.checkPrivateKey(createPrivateKey(read('host.key')));
+  } catch {
+    return false;
+  }
+}
+
+if (!reusableTrust()) {
+  if (managed && (existsSync(join(workspace, 'host.pem')) || existsSync(join(workspace, 'ca.pem'))) &&
+      existsSync(join(workspace, 'policy.json'))) {
+    const oldPolicy = JSON.parse(read('policy.json'));
+    write('policy.json.new', JSON.stringify({ ...oldPolicy, devices: [] }));
+    renameSync(join(workspace, 'policy.json.new'), join(workspace, 'policy.json'));
+  }
+  openssl('req', '-new', '-newkey', 'rsa:2048', '-nodes',
+    '-x509', '-sha256', '-days', '1', '-subj', '/CN=PuraDesk Diagnostic CA',
+    '-addext', 'basicConstraints=critical,CA:TRUE', '-addext', 'keyUsage=critical,keyCertSign,cRLSign',
+    '-addext', 'subjectKeyIdentifier=hash', '-keyout', 'ca.key', '-out', 'ca.pem');
+  issue('host', 'serverAuth', `subjectAltName=IP:${host}\n`);
+}
 if (!managed) issue('phone', 'clientAuth');
 const ca = read('ca.pem');
 const cert = read('host.pem');
@@ -76,6 +98,8 @@ if (client) {
 }
 
 const expectedClient = client?.fingerprint256;
+const runtime = workspaceOption ? mkdtempSync(join(tmpdir(), 'puradesk-frames-')) : workspace;
+if (runtime !== workspace) process.once('exit', () => rmSync(runtime, { recursive: true, force: true }));
 let framePath = join(workspace, 'desktop.jpg');
 let viewportGeneration = 0;
 let activeMode;
@@ -179,7 +203,7 @@ server.maxConnections = 8;
 server.listen(port, host, () => {
   console.log(`PuraDesk LAN diagnostic: https://${host}:${port}`);
   if (managed) {
-    mirror = managedMirror({ workspace, executable: previewHost, host, port, ca, pin, expiresAt, headless, adaptiveProvider });
+    mirror = managedMirror({ workspace, runtime, executable: previewHost, host, port, ca, pin, expiresAt, headless, adaptiveProvider });
     mirror.onManagerExit(shutdown);
     console.log(`PuraDesk mirror state: ${workspace}`);
     return;

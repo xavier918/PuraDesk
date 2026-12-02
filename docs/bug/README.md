@@ -5,5 +5,6 @@
 - 创建日期：2026-12-02
 - 最后更新：2026-12-02
 
+- [Mac 重启后手机出现 TLS 2300060](tls-pairing-after-restart-bug.md)
 - [显示模式与用户预期不一致](display-extension-instead-of-mirror-bug.md)
 - 已记录的签名、连接与画面问题见[验证记录](../VALIDATION.md)。

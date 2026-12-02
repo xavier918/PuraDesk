@@ -9,10 +9,11 @@ const run = promisify(execFile);
 const deviceID = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
 const publicKeyPin = (key) => createHash('sha256').update(key.export({ format: 'der', type: 'spki' })).digest('base64');
 
-export function managedMirror({ workspace, executable, host, port, ca, pin, expiresAt, headless, adaptiveProvider }) {
+export function managedMirror({ workspace, runtime, executable, host, port, ca, pin, expiresAt, headless, adaptiveProvider }) {
   const settings = join(workspace, 'policy.json');
-  const adaptive = adaptiveProvider ? adaptiveMirror(executable, adaptiveProvider, workspace) : undefined;
+  const adaptive = adaptiveProvider ? adaptiveMirror(executable, adaptiveProvider, runtime) : undefined;
   const grants = new Map();
+  const authority = new X509Certificate(ca);
   const selections = new Map();
   const captures = new Map();
   let generation = 0;
@@ -30,6 +31,20 @@ export function managedMirror({ workspace, executable, host, port, ca, pin, expi
       if (Array.isArray(data.devices) && Array.isArray(data.displays)) return data;
     } catch { /* No policy means no grants or capture sources. */ }
     return { devices: [], displays: [] };
+  }
+
+  for (const device of policy().devices.slice(0, 12)) {
+    if (!device.allowed || !deviceID.test(device.id)) continue;
+    try {
+      const path = join(workspace, device.id, 'puradesk-probe.json');
+      const saved = JSON.parse(readFileSync(path, 'utf8'));
+      const client = new X509Certificate(saved.cert);
+      const expires = Math.min(expiresAt, saved.expiresAt, Date.parse(client.validTo));
+      if (saved.ca === ca && saved.pin === pin && saved.host === host && saved.port === port &&
+          expires > Date.now() && client.subject === `CN=${device.id}` && client.verify(authority.publicKey)) {
+        grants.set(device.id, { key: publicKeyPin(client.publicKey), expires });
+      }
+    } catch { /* An incomplete profile is provisioned below if its device remains authorized. */ }
   }
 
   async function provision() {
@@ -52,11 +67,12 @@ export function managedMirror({ workspace, executable, host, port, ca, pin, expi
           const cert = readFileSync(join(directory, 'client.pem'), 'utf8');
           if (closed || !policy().devices.some((entry) => entry.id === device.id && entry.allowed)) continue;
           const client = new X509Certificate(cert);
+          const expires = Math.min(expiresAt, Date.parse(client.validTo));
           writeFileSync(`${profile}.new`, JSON.stringify({ host, port, ca, pin, cert,
-            key: readFileSync(join(directory, 'client.key'), 'utf8'), expiresAt: Math.min(expiresAt, Date.parse(client.validTo))
+            key: readFileSync(join(directory, 'client.key'), 'utf8'), expiresAt: expires
           }), { mode: 0o600 });
           renameSync(`${profile}.new`, profile);
-          grants.set(device.id, publicKeyPin(client.publicKey));
+          grants.set(device.id, { key: publicKeyPin(client.publicKey), expires });
         } catch (error) {
           console.error(`Could not issue a mirror profile: ${error.code ?? 'openssl failure'}`);
         }
@@ -90,7 +106,7 @@ export function managedMirror({ workspace, executable, host, port, ca, pin, expi
       return current;
     }
     stopCapture(identity);
-    const file = join(workspace, `mirror-${++generation}.jpg`);
+    const file = join(runtime, `mirror-${++generation}.jpg`);
     const child = spawn(executable, ['--capture-jpeg', file, String(id), identity], { stdio: ['ignore', 'ignore', 'inherit'] });
     const capture = { child, file, id, lastRequest: Date.now() };
     const cleanup = () => {
@@ -117,7 +133,11 @@ export function managedMirror({ workspace, executable, host, port, ca, pin, expi
   function authorization(cert, settings) {
     if (!cert?.raw) return undefined;
     const key = publicKeyPin(new X509Certificate(cert.raw).publicKey);
-    return settings.devices.find(({ id, allowed }) => allowed && grants.get(id) === key);
+    const now = Date.now();
+    return settings.devices.find(({ id, allowed }) => {
+      const grant = grants.get(id);
+      return allowed && grant?.key === key && now < grant.expires;
+    });
   }
 
   async function handle(request, response, cert) {

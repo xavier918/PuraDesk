@@ -4,13 +4,13 @@ import CoreGraphics
 import Foundation
 import SwiftUI
 
-private struct MirrorDevice: Codable, Identifiable {
+private struct MirrorDevice: Codable, Equatable, Identifiable {
     let id: String
     let name: String
     var allowed: Bool
 }
 
-private struct MirrorPolicy: Codable {
+private struct MirrorPolicy: Codable, Equatable {
     var displays: [String] = []
     var preferred: String? = nil
     var devices: [MirrorDevice] = []
@@ -46,6 +46,10 @@ private final class MirrorSettings: ObservableObject {
     }
 
     func refresh() {
+        if let data = try? Data(contentsOf: directory.appendingPathComponent("policy.json")),
+           let saved = try? JSONDecoder().decode(MirrorPolicy.self, from: data), saved != policy {
+            policy = saved
+        }
         displays = MirrorDisplay.available()
         profiles = Set(policy.devices.filter { FileManager.default.fileExists(atPath: profile($0).path) }.map(\.id))
     }
@@ -213,7 +217,8 @@ final class MirrorManager: NSObject, NSApplicationDelegate {
             startupError("请先让 Mac 连接局域网。")
             return
         }
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("puradesk-mirror-" + UUID().uuidString)
+        let directory = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Application Support/PuraDesk/Mirror Session", isDirectory: true)
         let process = Process()
         process.executableURL = resources.appendingPathComponent("node")
         process.arguments = [resources.appendingPathComponent("lan-probe.mjs").path, address, "7445", "--managed", "--headless",
@@ -222,7 +227,7 @@ final class MirrorManager: NSObject, NSApplicationDelegate {
         let adaptive = provider.map { $0.hasPrefix("/") && FileManager.default.isExecutableFile(atPath: $0) } ?? false
         if adaptive, let provider { process.arguments?.append("--adaptive-provider=" + provider) }
         do {
-            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false,
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true,
                                                     attributes: [.posixPermissions: 0o700])
             try process.run()
             run(directory: directory, endpoint: address + ":7445", server: process, adaptive: adaptive)
