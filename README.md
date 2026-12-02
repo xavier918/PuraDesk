@@ -31,6 +31,15 @@ and append `--display-id=N` to the preview command. Choose a display whose
 aspect ratio matches the upper pane to fill it while preserving the complete
 desktop. PuraDesk does not create macOS display modes.
 
+To test an automatically sized **extended desktop**, use a separately built
+[what-screen](https://github.com/kristofferaas/what-screen) binary and append
+`--what-screen=/absolute/path/to/what-screen` to the preview command (without
+`--display-id`). PuraDesk starts it with isolated temporary state and stops it
+when the preview host exits. The provider uses private macOS APIs internally;
+the PuraDesk host selects and captures the resulting display with public
+ScreenCaptureKit. Rotation and fold posture change the requested viewport.
+Check **尺寸** for viewport, transmitted frame and macOS display dimensions.
+
 - `macos/PuraDeskHost`: protocol library and Mac host capability/security baseline
 - `harmony`: ArkTS/ArkUI native client scaffold
 - `protocol`: language-neutral wire schema

@@ -1,11 +1,11 @@
 import CoreGraphics
+import CoreImage
+import CoreMedia
 import Foundation
-import ImageIO
 import ScreenCaptureKit
-import UniformTypeIdentifiers
 
 enum DesktopPreview {
-    enum Failure: Error { case permissionRequired, displayUnavailable, jpegEncodingFailed }
+    enum Failure: Error { case permissionRequired, displayUnavailable }
 
     static func publish(to destination: URL, displayID: UInt32? = nil) async throws {
         guard CGPreflightScreenCaptureAccess() else { throw Failure.permissionRequired }
@@ -18,18 +18,54 @@ enum DesktopPreview {
         configuration.width = min(display.width, 1280)
         configuration.height = max(1, display.height * configuration.width / display.width)
         configuration.showsCursor = true
+        configuration.minimumFrameInterval = CMTime(value: 1, timescale: 3)
+        configuration.queueDepth = 3
         let filter = SCContentFilter(display: display, excludingWindows: [])
+        let contextPath = destination.appendingPathExtension("app-id")
+        var lastApplicationID: String?
+        let (frames, continuation) = AsyncThrowingStream<Data, Error>.makeStream(bufferingPolicy: .bufferingNewest(1))
+        let output = JPEGOutput(continuation: continuation)
+        let stream = SCStream(filter: filter, configuration: configuration, delegate: output)
+        try stream.addStreamOutput(output, type: .screen, sampleHandlerQueue: DispatchQueue(label: "PuraDesk.jpeg"))
+        try await stream.startCapture()
 
-        while !Task.isCancelled {
-            let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: configuration)
-            let data = NSMutableData()
-            guard let encoder = CGImageDestinationCreateWithData(data, UTType.jpeg.identifier as CFString, 1, nil) else {
-                throw Failure.jpegEncodingFailed
+        do {
+            for try await data in frames {
+                let applicationID = await ForegroundApplication.bundleID()
+                if applicationID != lastApplicationID,
+                   (try? Data(applicationID.utf8).write(to: contextPath, options: .atomic)) != nil {
+                    lastApplicationID = applicationID
+                }
+                try data.write(to: destination, options: .atomic)
             }
-            CGImageDestinationAddImage(encoder, image, [kCGImageDestinationLossyCompressionQuality: 0.68] as CFDictionary)
-            guard CGImageDestinationFinalize(encoder) else { throw Failure.jpegEncodingFailed }
-            try (data as Data).write(to: destination, options: .atomic)
-            try await Task.sleep(for: .milliseconds(350))
+        } catch {
+            try? await stream.stopCapture()
+            throw error
         }
+        try await stream.stopCapture()
+    }
+}
+
+private final class JPEGOutput: NSObject, SCStreamOutput, SCStreamDelegate {
+    private let continuation: AsyncThrowingStream<Data, Error>.Continuation
+    private let encoder = CIContext()
+    private let colorSpace = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+
+    init(continuation: AsyncThrowingStream<Data, Error>.Continuation) {
+        self.continuation = continuation
+    }
+
+    func stream(_ stream: SCStream, didStopWithError error: Error) {
+        continuation.finish(throwing: error)
+    }
+
+    func stream(_ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer, of type: SCStreamOutputType) {
+        guard type == .screen, let buffer = sampleBuffer.imageBuffer,
+              let attributes = CMSampleBufferGetSampleAttachmentsArray(sampleBuffer, createIfNecessary: false)
+                as? [[SCStreamFrameInfo: Any]],
+              attributes.first?[.status] as? Int == SCFrameStatus.complete.rawValue,
+              let jpeg = encoder.jpegRepresentation(of: CIImage(cvPixelBuffer: buffer), colorSpace: colorSpace, options: [:])
+        else { return }
+        continuation.yield(jpeg)
     }
 }

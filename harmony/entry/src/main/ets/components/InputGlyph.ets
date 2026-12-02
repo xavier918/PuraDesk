@@ -1,4 +1,4 @@
-export enum InputGlyphKind { Layout, Combined, Keyboard, Trackpad, More, Close, Connection, Stop }
+export enum InputGlyphKind { Layout, Combined, Keyboard, Trackpad, More, Close, Connection, Stop, Fullscreen }
 
 function glyphPath(kind: InputGlyphKind): string {
   switch (kind) {
@@ -21,6 +21,8 @@ function glyphPath(kind: InputGlyphKind): string {
         'M16.5 7.5l1-1a3.5 3.5 0 0 1 5 5l-4 4a3.5 3.5 0 0 1-5 0';
     case InputGlyphKind.Stop:
       return 'M6 6h12v12H6z';
+    case InputGlyphKind.Fullscreen:
+      return 'M9 4H4v5 m11-5h5v5 M4 15v5h5m11-5v5h-5';
   }
 }
 

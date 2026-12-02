@@ -2,9 +2,11 @@ import { common } from '@kit.AbilityKit';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { image } from '@kit.ImageKit';
 import { InputGlyph, InputGlyphKind } from '../components/InputGlyph';
+import { ApplicationShortcuts, ShortcutHint, shortcutsFor } from '../model/ApplicationShortcuts';
 import { Trackpad } from '../components/Trackpad';
 import { VirtualKeyboard } from '../components/VirtualKeyboard';
 import { DiagnosticProfile, diagnosticFailure, LanDiagnostic } from '../services/LanDiagnostic';
+import { DesktopPosture, FoldPostureProvider } from '../services/FoldPostureProvider';
 
 enum InputLayout { Combined, Keyboard, Trackpad }
 
@@ -21,6 +23,19 @@ struct Index {
   @State private checking: boolean = false;
   @State private previewing: boolean = false;
   @State private desktopFrame?: image.PixelMap = undefined;
+  @State private applicationShortcuts?: ApplicationShortcuts = undefined;
+  @State private showingShortcuts: boolean = false;
+  @State private fullscreenDesktop: boolean = false;
+  @State private viewportWidth: number = 0;
+  @State private viewportHeight: number = 0;
+  @State private frameWidth: number = 0;
+  @State private frameHeight: number = 0;
+  @State private sourceMode: string = '';
+  @State private adjustingDisplay: boolean = false;
+  @State private showDisplayInfo: boolean = false;
+  private foregroundApplicationId: string = '';
+  private posture: DesktopPosture = DesktopPosture.Unknown;
+  private stopWatchingPosture?: () => void;
   @StorageProp('keyboardCutoutInsetPx') private keyboardCutoutInsetPx: number = 0;
   private profile?: DiagnosticProfile;
 
@@ -89,30 +104,73 @@ struct Index {
     this.checking = true;
     this.previewing = true;
     this.showingConnection = false;
+    this.fullscreenDesktop = this.posture === DesktopPosture.Flat;
     this.status = '正在获取桌面画面…';
     try {
       await this.diagnostic().preview({ host: this.host.trim(), port: Number(this.port) }, profile,
-        () => this.previewing, (frame) => { this.desktopFrame = frame; });
+        () => this.previewing, () => ({ width: this.viewportWidth, height: this.viewportHeight }),
+        (pending) => { this.adjustingDisplay = pending; }, (frame, applicationId, sourceMode) => {
+          this.desktopFrame = frame;
+          this.sourceMode = sourceMode;
+          if (this.showDisplayInfo) {
+            const size = frame.getImageInfoSync().size;
+            this.frameWidth = size.width;
+            this.frameHeight = size.height;
+          }
+          if (applicationId !== this.foregroundApplicationId) {
+            this.foregroundApplicationId = applicationId;
+            this.applicationShortcuts = shortcutsFor(applicationId);
+            if (!this.applicationShortcuts) { this.showingShortcuts = false; }
+          }
+        });
     } catch (error) {
       if (this.previewing) {
         const failure = error as BusinessError;
-        this.status = failure.message === 'preview-unavailable' ? 'Mac 尚未提供画面，请检查录屏权限' :
-          diagnosticFailure(failure);
+        if (failure.message === 'display-resize-failed') {
+          this.status = 'Mac 无法调整副屏，请检查显示提供器';
+        } else {
+          this.status = failure.message === 'preview-unavailable' ? 'Mac 尚未提供画面，请检查录屏权限' :
+            diagnosticFailure(failure);
+        }
       }
     } finally {
       this.previewing = false;
       this.checking = false;
       this.desktopFrame = undefined;
+      this.foregroundApplicationId = '';
+      this.applicationShortcuts = undefined;
+      this.showingShortcuts = false;
+      this.fullscreenDesktop = false;
+      this.showDisplayInfo = false;
+      this.adjustingDisplay = false;
+      this.sourceMode = '';
     }
   }
 
   private stopPreview(): void {
     this.previewing = false;
     this.desktopFrame = undefined;
+    this.showingShortcuts = false;
+    this.adjustingDisplay = false;
     this.status = '已停止预览';
   }
 
   onPageHide(): void {
+    if (this.previewing) { this.stopPreview(); }
+  }
+
+  aboutToAppear(): void {
+    this.stopWatchingPosture = new FoldPostureProvider().watch((posture) => {
+      if (this.posture === posture) { return; }
+      this.posture = posture;
+      if (this.previewing && posture !== DesktopPosture.Unknown) {
+        this.fullscreenDesktop = posture === DesktopPosture.Flat;
+      }
+    });
+  }
+
+  aboutToDisappear(): void {
+    this.stopWatchingPosture?.();
     if (this.previewing) { this.stopPreview(); }
   }
 
@@ -143,6 +201,54 @@ struct Index {
   }
 
   @Builder
+  displayInfo() {
+    Column({ space: 3 }) {
+      Text('显示区域 ' + this.viewportWidth + ' × ' + this.viewportHeight + ' px')
+        .fontSize(12).fontColor('#F1EDF9')
+      if (this.frameWidth > 0) {
+        Text('传输画面 ' + this.frameWidth + ' × ' + this.frameHeight + ' px')
+          .fontSize(12).fontColor('#F1EDF9')
+      }
+      if (this.sourceMode) {
+        Text('Mac 副屏 ' + this.sourceMode.replace('x', ' × '))
+          .fontSize(12).fontColor('#D8CBF2')
+      }
+    }.padding(8).borderRadius(7).backgroundColor('#E8242B32')
+  }
+
+  @Builder
+  resizeIndicator() {
+    Column() {
+      Row().width('100%').height(3)
+        .linearGradient({ direction: GradientDirection.Right, colors: [['#55DFE1', 0], ['#A78BFA', 1]] })
+      Row() {
+        Row().width(3).height('100%')
+          .linearGradient({ direction: GradientDirection.Bottom, colors: [['#55DFE1', 0], ['#629AF3', 1]] })
+        Stack() {
+          Text('正在调整 Mac 副屏…').fontSize(12).fontColor('#F1EDF9')
+            .backgroundColor('#E8242B32').padding(8).borderRadius(7)
+        }.layoutWeight(1).height('100%')
+        Row().width(3).height('100%')
+          .linearGradient({ direction: GradientDirection.Bottom, colors: [['#A78BFA', 0], ['#ED8FB7', 1]] })
+      }.layoutWeight(1).width('100%')
+      Row().width('100%').height(3)
+        .linearGradient({ direction: GradientDirection.Right, colors: [['#629AF3', 0], ['#ED8FB7', 1]] })
+    }.width('100%').height('100%').hitTestBehavior(HitTestMode.None)
+  }
+
+  @Builder
+  displayButton() {
+    Button({ type: ButtonType.Normal }) {
+      InputGlyph({ kind: this.fullscreenDesktop ? InputGlyphKind.Combined : InputGlyphKind.Fullscreen })
+    }.width(38).height(32).padding(0).borderRadius(7).backgroundColor('#E828353D')
+      .accessibilityText(this.fullscreenDesktop ? '恢复折叠布局' : '整屏桌面')
+      .onClick(() => {
+        this.fullscreenDesktop = !this.fullscreenDesktop;
+        this.showingShortcuts = false;
+      })
+  }
+
+  @Builder
   layoutOption(label: string, layout: InputLayout, glyph: InputGlyphKind) {
     Button({ type: ButtonType.Normal }) {
       InputGlyph({ kind: glyph })
@@ -154,7 +260,7 @@ struct Index {
 
   build() {
     Column() {
-      Stack() {
+      Stack({ alignContent: Alignment.Center }) {
         if (this.showingConnection) {
           Column({ space: 8 }) {
             Text('局域网诊断').fontSize(18).fontColor(Color.White)
@@ -174,10 +280,49 @@ struct Index {
         } else if (this.desktopFrame) {
           Image(this.desktopFrame).width('100%').height('100%')
             .objectFit(ImageFit.Contain)
+          if (this.fullscreenDesktop) {
+            Column() {
+              Blank()
+              Row({ space: 6 }) {
+                if (this.showDisplayInfo) { this.displayInfo() }
+                Blank()
+                this.displayButton()
+              }.width('100%')
+            }.width('100%').height('100%').padding({ left: 12, right: 12, bottom: 28 })
+              .hitTestBehavior(HitTestMode.Transparent)
+          } else if (this.showDisplayInfo) {
+            Column() {
+              this.displayInfo()
+              Blank()
+            }.width('100%').height('100%').padding(8).hitTestBehavior(HitTestMode.None)
+          }
+          if (this.showingShortcuts && this.applicationShortcuts) {
+            Column({ space: 8 }) {
+              Text(this.applicationShortcuts.name + '快捷键').fontSize(15).fontColor(Color.White)
+              ForEach(this.applicationShortcuts.hints, (hint: ShortcutHint) => {
+                Row({ space: 12 }) {
+                  Text(hint.caption).fontSize(13).fontColor('#E5EDF2')
+                  Blank()
+                  Text(hint.keys).fontSize(13).fontColor('#D8CBF2')
+                }.width('100%')
+              }, (hint: ShortcutHint) => hint.keys)
+              Text('快捷键参考 · 远程输入待接入').fontSize(11).fontColor('#AAB2C0')
+            }.width('75%').constraintSize({ maxWidth: 300 }).padding(12).borderRadius(10)
+              .backgroundColor('#ED242B32')
+          }
         } else {
           Text(this.status).fontSize(14).fontColor('#AAB2C0')
         }
+        if (this.adjustingDisplay) {
+          this.resizeIndicator()
+        }
       }.layoutWeight(1).width('100%').backgroundColor('#090B0E').clip(true)
+        .onAreaChange((_previous, current) => {
+          const ui = this.getUIContext();
+          this.viewportWidth = Math.round(ui.vp2px(Number(current.width)));
+          this.viewportHeight = Math.round(ui.vp2px(Number(current.height)));
+        })
+      if (!this.fullscreenDesktop) {
       Column({ space: 6 }) {
         Row({ space: 6 }) {
           if (this.choosingLayout) {
@@ -190,8 +335,18 @@ struct Index {
             }.width(45).height(32).padding(0).borderRadius(7).backgroundColor('#6F5199')
               .accessibilityText('当前布局：' + this.layoutTitle() + '，点击切换')
               .onClick(() => this.cycleLayout())
+            if (this.previewing && this.applicationShortcuts) {
+              Button(this.applicationShortcuts.name + '快捷键').fontSize(12)
+                .height(32).backgroundColor('#28353D')
+                .onClick(() => this.showingShortcuts = !this.showingShortcuts)
+            }
           }
           Blank()
+          if (this.previewing) {
+            this.displayButton()
+            Button('尺寸').fontSize(12).height(32).backgroundColor('#28353D')
+              .onClick(() => this.showDisplayInfo = !this.showDisplayInfo)
+          }
           Button({ type: ButtonType.Normal }) {
             InputGlyph({ kind: this.choosingLayout ? InputGlyphKind.Close : InputGlyphKind.More })
           }.width(38).height(32).padding(0).borderRadius(7).backgroundColor('#28353D')
@@ -220,6 +375,7 @@ struct Index {
       }.layoutWeight(1).width('100%')
         .padding({ top: 6, left: 6, right: 6, bottom: this.inputBottomInset() })
         .backgroundColor('#181B21')
+      }
     }.width('100%').height('100%')
   }
 }

@@ -6,6 +6,10 @@ import PuraDeskProtocol
 enum PuraDeskHostMain {
     static func main() async throws {
         let arguments = Array(CommandLine.arguments.dropFirst())
+        if arguments == ["--frontmost-app"] {
+            print(ForegroundApplication.bundleID())
+            return
+        }
         if arguments == ["--list-displays"] {
             for display in try await ScreenCaptureProbe.displays() { print(display) }
             return

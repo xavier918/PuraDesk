@@ -54,6 +54,7 @@ export default class EntryAbility extends UIAbility {
       this.updateCutoutInset();
       mainWindow.on('windowSizeChange', this.resize);
       mainWindow.on('avoidAreaChange', this.avoidAreaChanged);
+      await mainWindow.setPreferredOrientation(window.Orientation.AUTO_ROTATION_RESTRICTED);
     } catch {
       hilog.warn(0, 'PuraDesk', 'Immersive window setup failed');
     }

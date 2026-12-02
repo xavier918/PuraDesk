@@ -15,6 +15,11 @@ export interface DiagnosticProfile {
   expiresAt?: number;
 }
 
+export interface PreviewViewport {
+  width: number;
+  height: number;
+}
+
 export class LanDiagnostic {
   private readonly context: common.UIAbilityContext;
 
@@ -75,13 +80,47 @@ export class LanDiagnostic {
   }
 
   async preview(endpoint: Endpoint, profile: DiagnosticProfile, active: () => boolean,
-    show: (frame: image.PixelMap) => void): Promise<void> {
+    viewport: () => PreviewViewport, resizing: (pending: boolean) => void,
+    show: (frame: image.PixelMap, applicationId: string, sourceMode: string) => void): Promise<void> {
     await this.withCredentials(endpoint, profile, async (address, options) => {
       options.expectDataType = http.HttpDataType.ARRAY_BUFFER;
       options.maxLimit = 1024 * 1024;
+      let requested = '';
+      let dynamic = true;
+      let retries = 0;
       while (active()) {
+        const size = viewport();
+        const geometry = size.width + 'x' + size.height;
+        if (dynamic && size.width >= 240 && size.height >= 240 && geometry !== requested) {
+          resizing(true);
+          // Wait for rotation/layout to settle before asking macOS for a new mode.
+          await new Promise<void>((resolve) => { setTimeout(resolve, 260); });
+          if (!active()) { break; }
+          const settled = viewport();
+          if (size.width !== settled.width || size.height !== settled.height) { continue; }
+          options.method = http.RequestMethod.POST;
+          options.readTimeout = 12000;
+          const configured = await this.request(
+            `${address}/v1/display/viewport?width=${size.width}&height=${size.height}`, options);
+          options.method = http.RequestMethod.GET;
+          options.readTimeout = 5000;
+          if (!active()) { break; }
+          if (configured.responseCode === 404) {
+            dynamic = false;
+            resizing(false);
+          } else if (configured.responseCode !== 204) {
+            throw new Error('display-resize-failed');
+          }
+          requested = geometry;
+          retries = 0;
+        }
         const response = await this.request(address + '/v1/video/frame.jpg', options);
         if (!active()) { break; }
+        if (response.responseCode === 503 && dynamic && requested && retries < 14) {
+          retries += 1;
+          await new Promise<void>((resolve) => { setTimeout(resolve, 350); });
+          continue;
+        }
         if (response.responseCode === 503 || response.responseCode === 404) {
           throw new Error('preview-unavailable');
         }
@@ -92,7 +131,18 @@ export class LanDiagnostic {
         try {
           const frame = await source.createPixelMap();
           if (active()) {
-            show(frame);
+            const headers = response.header as Record<string, string>;
+            const name = Object.keys(headers).find((key) => key.toLowerCase() === 'x-puradesk-foreground');
+            const id = name ? headers[name] : '';
+            const modeHeader = Object.keys(headers).find((key) => key.toLowerCase() === 'x-puradesk-display-mode');
+            const mode = modeHeader ? headers[modeHeader] : '';
+            const latest = viewport();
+            if (!dynamic || !requested || geometry === latest.width + 'x' + latest.height) {
+              show(frame, /^[A-Za-z0-9.-]{1,160}$/.test(id) ? id : '', /^\d+x\d+$/.test(mode) ? mode : '');
+              resizing(false);
+            } else {
+              await frame.release();
+            }
           } else {
             await frame.release();
           }

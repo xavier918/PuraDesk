@@ -1,18 +1,38 @@
-export interface FoldLayout {
-  isHalfFolded: boolean;
-  foldAngle?: number;
-  creaseY?: number;
-  source: 'platform' | 'fallback';
+import { display } from '@kit.ArkUI';
+
+export enum DesktopPosture { Unknown, Flat, HalfFolded }
+
+/** DEVICE_VERIFY: Confirm Pura X Max emits posture transitions on the inner display. */
+export class FoldPostureProvider {
+  watch(onChange: (posture: DesktopPosture) => void): () => void {
+    const listener = (status: display.FoldStatus): void => onChange(desktopPosture(status));
+    try {
+      if (!display.isFoldable()) {
+        onChange(DesktopPosture.Flat);
+        return () => {};
+      }
+      listener(display.getFoldStatus());
+      display.on('foldStatusChange', listener);
+      return () => {
+        try { display.off('foldStatusChange', listener); } catch { /* Window may already be gone. */ }
+      };
+    } catch {
+      onChange(DesktopPosture.Unknown);
+      return () => {};
+    }
+  }
+
 }
 
-/** DEVICE_VERIFY: Pura X Max posture and crease APIs must be confirmed on hardware. */
-export class FoldPostureProvider {
-  private current: FoldLayout = { isHalfFolded: false, source: 'fallback' };
-  get layout(): FoldLayout { return this.current; }
-
-  updateFromWindow(width: number, height: number): FoldLayout {
-    this.current = { isHalfFolded: false, creaseY: height / 2, source: 'fallback' };
-    return this.current;
+function desktopPosture(status: display.FoldStatus): DesktopPosture {
+  switch (status) {
+    case display.FoldStatus.FOLD_STATUS_HALF_FOLDED:
+      return DesktopPosture.HalfFolded;
+    case display.FoldStatus.FOLD_STATUS_EXPANDED:
+    case display.FoldStatus.FOLD_STATUS_FOLDED:
+      return DesktopPosture.Flat;
+    default:
+      return DesktopPosture.Unknown;
   }
 }
 
