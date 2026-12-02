@@ -1,6 +1,7 @@
 import { common } from '@kit.AbilityKit';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { image } from '@kit.ImageKit';
+import { InputGlyph, InputGlyphKind } from '../components/InputGlyph';
 import { Trackpad } from '../components/Trackpad';
 import { VirtualKeyboard } from '../components/VirtualKeyboard';
 import { DiagnosticProfile, diagnosticFailure, LanDiagnostic } from '../services/LanDiagnostic';
@@ -127,12 +128,12 @@ struct Index {
   }
 
   @Builder
-  layoutOption(label: string, layout: InputLayout) {
-    Button(label)
-      .fontSize(12)
-      .layoutWeight(1)
-      .backgroundColor(this.inputLayout === layout ? '#126B67' : '#303742')
-      .height(30)
+  layoutOption(label: string, layout: InputLayout, glyph: InputGlyphKind) {
+    Button({ type: ButtonType.Normal }) {
+      InputGlyph({ kind: glyph })
+    }.width(42).height(32).padding(0).borderRadius(7)
+      .backgroundColor(this.inputLayout === layout ? '#6F5199' : '#28353D')
+      .accessibilityText(label)
       .onClick(() => this.selectLayout(layout))
   }
 
@@ -164,22 +165,28 @@ struct Index {
       Column({ space: 6 }) {
         Row({ space: 6 }) {
           if (this.choosingLayout) {
-            this.layoutOption('组合', InputLayout.Combined)
-            this.layoutOption('仅键盘', InputLayout.Keyboard)
-            this.layoutOption('仅触控板', InputLayout.Trackpad)
+            this.layoutOption('键盘和触控板', InputLayout.Combined, InputGlyphKind.Combined)
+            this.layoutOption('仅键盘', InputLayout.Keyboard, InputGlyphKind.Keyboard)
+            this.layoutOption('仅触控板', InputLayout.Trackpad, InputGlyphKind.Trackpad)
           } else {
-            Button(this.layoutTitle()).fontSize(13)
-              .height(30).backgroundColor('#29474A').fontColor('#D0E9E5')
+            Button({ type: ButtonType.Normal }) {
+              InputGlyph({ kind: InputGlyphKind.Layout })
+            }.width(45).height(32).padding(0).borderRadius(7).backgroundColor('#6F5199')
               .accessibilityText('当前布局：' + this.layoutTitle() + '，点击切换')
               .onClick(() => this.cycleLayout())
-            Blank()
           }
-          Button(this.choosingLayout ? '关闭' : '布局').fontSize(13)
-            .height(30).backgroundColor('#28353D')
+          Blank()
+          Button({ type: ButtonType.Normal }) {
+            InputGlyph({ kind: this.choosingLayout ? InputGlyphKind.Close : InputGlyphKind.More })
+          }.width(38).height(32).padding(0).borderRadius(7).backgroundColor('#28353D')
+            .accessibilityText(this.choosingLayout ? '关闭布局选择' : '选择布局')
             .onClick(() => this.choosingLayout = !this.choosingLayout)
           if (!this.choosingLayout) {
-            Button(this.previewing ? '停止预览' : (this.showingConnection ? '收起' : '连接')).fontSize(13)
-              .height(30).backgroundColor('#28353D')
+            Button({ type: ButtonType.Normal }) {
+              InputGlyph({ kind: this.previewing ? InputGlyphKind.Stop :
+                (this.showingConnection ? InputGlyphKind.Close : InputGlyphKind.Connection) })
+            }.width(38).height(32).padding(0).borderRadius(7).backgroundColor('#28353D')
+              .accessibilityText(this.previewing ? '停止预览' : (this.showingConnection ? '关闭连接面板' : '连接 Mac'))
               .onClick(() => this.previewing ? this.stopPreview() : this.toggleConnection())
           }
         }.width('100%').height(36)

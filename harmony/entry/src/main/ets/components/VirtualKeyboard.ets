@@ -33,6 +33,25 @@ const MODIFIER_ROW: Keycap[] = [
 ];
 const MODIFIERS: string[] = ['fn', '⌃', '⌥', '⌘', '⇧'];
 
+function keySymbol(label: string): string {
+  switch (label) {
+    case '↩': return 'M13.5 2v4a2 2 0 0 1-2 2H2.5m3-3-3 3 3 3';
+    case '⌫': return 'M6 2h8.5v8H6L2 6z M8 4l4 4m0-4L8 8';
+    case '⇥': return 'M2 6h9m-3-3 3 3-3 3m5-7v8';
+    case '⇪': return 'M3.5 6 8 1.5 12.5 6h-2.8v2.7H6.3V6z M6.3 11h3.4';
+    case '⇧': return 'M3.5 6 8 1.5 12.5 6h-2.8v4.2H6.3V6z';
+    case '⌃': return 'M4 8l4-4 4 4';
+    case '⌥': return 'M2.5 3h3l4.5 6h3.5M10 3h3.5';
+    case '⌘':
+      return 'M5.5 8V3a1.5 1.5 0 1 0-1.5 1.5h8a1.5 1.5 0 1 0-1.5-1.5v6a1.5 1.5 0 1 0 1.5-1.5H4a1.5 1.5 0 1 0 1.5 1.5z';
+    case '←': return 'M12 6H4m3-3-3 3 3 3';
+    case '→': return 'M4 6h8m-3-3 3 3-3 3';
+    case '↑': return 'M8 10V2.5m-3 3 3-3 3 3';
+    case '↓': return 'M8 2v7.5m-3-3 3 3 3-3';
+    default: return '';
+  }
+}
+
 @Component
 export struct VirtualKeyboard {
   onKey: (key: string, modifiers: string) => void = () => {};
@@ -83,16 +102,24 @@ export struct VirtualKeyboard {
   }
 
   @Builder
+  vectorSymbol(label: string) {
+    Path({ width: 16, height: 12, commands: keySymbol(label) })
+      .fill(Color.Transparent).stroke('#E5EDF2').strokeWidth(1.25)
+      .strokeLineJoin(LineJoinStyle.Round).strokeLineCap(LineCapStyle.Round)
+  }
+
+  @Builder
   keycap(cap: Keycap, fontSize: number, background: string, fill: boolean = true) {
     Button({ type: ButtonType.Normal }) {
       Column({ space: 0 }) {
         if (cap.legend.length > 0) {
           Text(cap.legend).fontSize(8).fontColor('#9BABB8')
         }
-        Text(cap.label === 'Space' ? '␣' : cap.label)
-          .fontSize(fontSize)
-          .fontColor('#E5EDF2')
-          .maxLines(1)
+        if (keySymbol(cap.label).length > 0) {
+          this.vectorSymbol(cap.label)
+        } else if (cap.label !== 'Space') {
+          Text(cap.label).fontSize(fontSize).fontColor('#E5EDF2').maxLines(1)
+        }
         if (cap.title) {
           Text(cap.title).fontSize(7).fontColor('#AFBAC3').maxLines(1)
         }
@@ -120,9 +147,11 @@ export struct VirtualKeyboard {
   verticalArrows() {
     Column({ space: 2 }) {
       ForEach(['↑', '↓'], (label: string) => {
-        Button(label, { type: ButtonType.Normal })
-          .fontSize(11).fontColor('#E5EDF2').padding(0)
+        Button({ type: ButtonType.Normal }) {
+          this.vectorSymbol(label)
+        }.padding(0)
           .width('100%').layoutWeight(1).borderRadius(4).backgroundColor('#35444D')
+          .accessibilityText(label === '↑' ? '向上' : '向下')
           .onClick(() => this.emit(label))
       })
     }.height('100%').layoutWeight(4)
