@@ -520,7 +520,7 @@ struct Index {
               .onClick(() => this.cycleLayout())
             if (this.previewing && this.applicationShortcuts) {
               Button('快捷键').fontSize(12)
-                .height(32).backgroundColor('#28353D')
+                .height(32).backgroundColor('#353535')
                 .onClick(() => { this.showingShortcuts = !this.showingShortcuts; this.showingDisplays = false; })
             }
           }
@@ -528,19 +528,19 @@ struct Index {
           if (this.previewing) {
             if (this.managedMirror) { this.screenPickerButton() }
             this.displayButton()
-            Button('尺寸').fontSize(12).height(32).backgroundColor('#28353D')
+            Button('尺寸').fontSize(12).height(32).backgroundColor('#353535')
               .onClick(() => this.showDisplayInfo = !this.showDisplayInfo)
           }
           Button({ type: ButtonType.Normal }) {
             InputGlyph({ kind: this.choosingLayout ? InputGlyphKind.Close : InputGlyphKind.More })
-          }.width(38).height(32).padding(0).borderRadius(7).backgroundColor('#28353D')
+          }.width(38).height(32).padding(0).borderRadius(7).backgroundColor('#353535')
             .accessibilityText(this.choosingLayout ? '关闭布局选择' : '选择布局')
             .onClick(() => this.choosingLayout = !this.choosingLayout)
           if (!this.choosingLayout) {
             Button({ type: ButtonType.Normal }) {
               InputGlyph({ kind: this.previewing ? InputGlyphKind.Stop :
                 (this.showingConnection ? InputGlyphKind.Close : InputGlyphKind.Connection) })
-            }.width(38).height(32).padding(0).borderRadius(7).backgroundColor('#28353D')
+            }.width(38).height(32).padding(0).borderRadius(7).backgroundColor('#353535')
               .accessibilityText(this.previewing ? '停止预览' : (this.showingConnection ? '关闭连接面板' : '连接 Mac'))
               .onClick(() => this.previewing ? this.stopPreview() : this.toggleConnection())
           }
@@ -559,7 +559,8 @@ struct Index {
         }
       }.layoutWeight(1).width('100%')
         .padding({ top: 6, left: 6, right: 6, bottom: this.inputBottomInset() })
-        .backgroundColor('#181B21')
+        .linearGradient({ angle: 155, colors: [['#454544', 0], ['#343433', 0.47], ['#292929', 1]] })
+        .backgroundImage($r('app.media.keyboard_grain'), ImageRepeat.XY)
       }
     }.width('100%').height('100%')
   }

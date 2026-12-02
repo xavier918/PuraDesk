@@ -9,12 +9,10 @@ export struct Trackpad {
   @State private areaWidth: number = 0;
   @State private areaHeight: number = 0;
 
-  private aspect(): number { return this.compact ? 1.75 : 1.65; }
-
   private padWidth(): number {
     const width = this.areaWidth * (this.compact ? 0.72 : 0.96);
     const height = this.areaHeight * (this.compact ? 0.96 : 0.9);
-    return Math.min(width, height * this.aspect());
+    return Math.min(width, height * 1.85);
   }
 
   private startPan(event: GestureEvent): void {
@@ -33,10 +31,9 @@ export struct Trackpad {
     Stack() {
       Row()
         .width(this.padWidth())
-        .height(this.padWidth() / this.aspect())
-        .border({ width: 1, color: '#425059' })
+        .height(this.padWidth() / 1.85)
         .borderRadius(8)
-        .backgroundColor('#222D34')
+        .linearGradient({ angle: 155, colors: [['#666564', 0], ['#50504F', 0.54], ['#464645', 1]] })
         .accessibilityText('触控板')
         .gesture(GestureGroup(GestureMode.Exclusive,
           PanGesture({ fingers: 2 }).onActionStart((event) => this.startPan(event))

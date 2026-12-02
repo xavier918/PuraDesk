@@ -84,6 +84,18 @@ final class InputController {
                 wheel?.post(tap: .cghidEventTap)
             case "key":
                 let bits = action.modifiers ?? 0
+                if let name = action.code, bits == 2, action.application == nil,
+                   Self.spaceShortcuts.contains(name), let code = Self.codes[name] {
+                    typingPID = nil
+                    guard bounds.contains(pointer), focusedApplication(in: bounds, matching: nil, allowDesktop: true) != nil
+                    else { throw InputError.focusOutsideDisplay }
+                    for down in [true, false] {
+                        let event = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: down)
+                        event?.flags = [.maskControl, .maskSecondaryFn]
+                        event?.post(tap: .cghidEventTap)
+                    }
+                    continue
+                }
                 // One focus check for a short run of plain typing in the same foreground app.
                 let plain = action.application == nil && (bits & 30) == 0
                 let cached = plain && NSWorkspace.shared.frontmostApplication?.processIdentifier == typingPID ? typingPID : nil
@@ -116,14 +128,18 @@ final class InputController {
         return bounds
     }
 
-    @MainActor private func focusedApplication(in bounds: CGRect, matching bundleID: String?) -> pid_t? {
+    @MainActor private func focusedApplication(in bounds: CGRect, matching bundleID: String?, allowDesktop: Bool = false) -> pid_t? {
         guard let application = NSWorkspace.shared.frontmostApplication,
               bundleID == nil || bundleID == application.bundleIdentifier else { return nil }
         let element = AXUIElementCreateApplication(application.processIdentifier)
         AXUIElementSetMessagingTimeout(element, 0.15)
         var target: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(element, kAXFocusedWindowAttribute as CFString, &target) == .success,
-              let target, CFGetTypeID(target) == AXUIElementGetTypeID() else { return nil }
+        let status = AXUIElementCopyAttributeValue(element, kAXFocusedWindowAttribute as CFString, &target)
+        if allowDesktop && (status == .noValue || status == .attributeUnsupported) &&
+            (application.bundleIdentifier == "com.apple.finder" || application.bundleIdentifier == "com.apple.dock") {
+            return application.processIdentifier
+        }
+        guard status == .success, let target, CFGetTypeID(target) == AXUIElementGetTypeID() else { return nil }
         let window = target as! AXUIElement
         AXUIElementSetMessagingTimeout(window, 0.15)
         guard let frame = MirrorWindowPlacement.frame(of: window),
@@ -156,6 +172,8 @@ final class InputController {
             if (bits & (1 << flag.offset)) != 0 { result.insert(flag.element) }
         }
     }
+
+    private static let spaceShortcuts: Set<String> = ["ArrowLeft", "ArrowRight", "ArrowUp"]
 
     private static let codes: [String: CGKeyCode] = [
         "KeyA": UInt16(kVK_ANSI_A), "KeyB": UInt16(kVK_ANSI_B), "KeyC": UInt16(kVK_ANSI_C),
