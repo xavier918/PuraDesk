@@ -8,6 +8,7 @@ private struct MirrorDevice: Codable, Equatable, Identifiable {
     let id: String
     let name: String
     var allowed: Bool
+    var control: Bool? = nil
 }
 
 private struct MirrorPolicy: Codable, Equatable {
@@ -92,11 +93,11 @@ private struct MirrorSettingsView: View {
                 Toggle("自适应镜像并遮黑选中的物理屏", isOn: Binding(
                     get: { settings.policy.adaptive != false },
                     set: { enabled in settings.update { $0.adaptive = enabled } }))
-                if !AXIsProcessTrusted() {
-                    Button("授权辅助功能以保留窗口位置") {
-                        let key = "AXTrustedCheckOptionPrompt"
-                        _ = AXIsProcessTrustedWithOptions([key: true] as CFDictionary)
-                    }
+            }
+            if !AXIsProcessTrusted() {
+                Button("授权辅助功能") {
+                    let key = "AXTrustedCheckOptionPrompt"
+                    _ = AXIsProcessTrustedWithOptions([key: true] as CFDictionary)
                 }
             }
             GroupBox("允许共享的屏幕") {
@@ -149,6 +150,13 @@ private struct MirrorSettingsView: View {
                             Text(device.name)
                             Spacer()
                             if device.allowed {
+                                Toggle("允许控制", isOn: Binding(
+                                    get: { device.control == true },
+                                    set: { enabled in settings.update { policy in
+                                        if let index = policy.devices.firstIndex(where: { $0.id == device.id }) {
+                                            policy.devices[index].control = enabled
+                                        }
+                                    } }))
                                 if settings.profiles.contains(device.id) {
                                     Button("导出配置") { settings.export(device) }
                                 } else {

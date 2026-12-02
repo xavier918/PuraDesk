@@ -102,7 +102,7 @@ final class MirrorWindowPlacement {
         return matches.count == 1 ? matches.first : nil
     }
 
-    private static func frame(of element: AXUIElement) -> CGRect? {
+    static func frame(of element: AXUIElement) -> CGRect? {
         var position: CFTypeRef?
         var size: CFTypeRef?
         var point = CGPoint.zero

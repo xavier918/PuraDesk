@@ -1,3 +1,5 @@
+import { keyCode, modifierBits } from '../model/KeyboardCodes';
+
 interface Keycap {
   label: string;
   units: number;
@@ -54,7 +56,7 @@ function keySymbol(label: string): string {
 
 @Component
 export struct VirtualKeyboard {
-  onKey: (key: string, modifiers: string) => void = () => {};
+  onKey: (key: string, modifiers: number) => void = () => {};
   @State private armed: string = '';
   @State private locked: string = '';
   @State private capsLock: boolean = false;
@@ -66,14 +68,14 @@ export struct VirtualKeyboard {
       this.armed.includes(keyLabel) || this.locked.includes(keyLabel)).join('');
     this.armed = '';
     this.lastModifier = '';
-    this.onKey(label, modifiers);
+    const caps = this.capsLock && /^[A-Z]$/.test(label) ? 32 : 0;
+    this.onKey(keyCode(label), modifierBits(modifiers) | caps);
   }
 
   private press(cap: Keycap): void {
     const label = cap.label;
     if (label === '⇪') {
       this.capsLock = !this.capsLock;
-      this.onKey('Caps', '');
       return;
     }
     if (!MODIFIERS.includes(label)) {

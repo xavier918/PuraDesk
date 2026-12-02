@@ -28,6 +28,14 @@ enum PuraDeskHostMain {
             for display in try await ScreenCaptureProbe.displays() { print(display) }
             return
         }
+        if arguments.count == 4, arguments.first == "--input-batch", let display = UInt32(arguments[1]) {
+            do {
+                let actions = try JSONDecoder().decode([InputAction].self, from: Data(arguments[3].utf8))
+                try InputController().perform(actions, on: display, identity: arguments[2])
+            } catch let failure as InputError { Foundation.exit(failure.rawValue) }
+            catch { Foundation.exit(InputError.invalidInput.rawValue) }
+            return
+        }
         if arguments.count == 5, arguments.first == "--capture-adaptive",
            let physical = UInt32(arguments[2]), let virtual = UInt32(arguments[4]) {
             do {

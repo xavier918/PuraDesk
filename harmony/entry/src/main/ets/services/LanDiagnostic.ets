@@ -5,6 +5,7 @@ import { image } from '@kit.ImageKit';
 import { http } from '@kit.NetworkKit';
 import { Endpoint } from '../model/Models';
 import { DisplaySelection, SharedDisplays } from '../model/SharedDisplays';
+import { RemoteInputQueue } from './RemoteInput';
 
 export interface DiagnosticProfile {
   host: string;
@@ -83,10 +84,31 @@ export class LanDiagnostic {
   async preview(endpoint: Endpoint, profile: DiagnosticProfile, active: () => boolean,
     viewport: () => PreviewViewport, resizing: (pending: boolean) => void,
     show: (frame: image.PixelMap, applicationId: string, sourceMode: string) => void,
-    selection: DisplaySelection): Promise<void> {
+    selection: DisplaySelection, input: RemoteInputQueue, inputNotice: (status: number) => void): Promise<void> {
     await this.withCredentials(endpoint, profile, async (address, options) => {
       const initial = await this.readDisplays(address, options);
-      if (initial) { selection.update(initial); }
+      if (initial) {
+        selection.update(initial);
+        // Control requests have independent limits, options and pacing from JPEG polling.
+        const control: http.HttpRequestOptions = {
+          method: http.RequestMethod.POST,
+          header: { 'Content-Type': 'application/json' },
+          expectDataType: http.HttpDataType.STRING,
+          caData: options.caData,
+          certificatePinning: options.certificatePinning,
+          clientCert: options.clientCert,
+          usingProxy: false,
+          usingCache: false,
+          connectTimeout: 2000,
+          readTimeout: 1500,
+          maxLimit: 1024
+        };
+        input.connect(async (batch) => {
+          control.extraData = JSON.stringify(batch);
+          const response = await this.request(address + '/v1/input', control);
+          return response.responseCode;
+        }, inputNotice);
+      }
       options.expectDataType = http.HttpDataType.ARRAY_BUFFER;
       options.maxLimit = 1024 * 1024;
       let requested = '';
@@ -156,12 +178,14 @@ export class LanDiagnostic {
           if (!active()) { break; }
           if (response.responseCode === 403) { throw new Error('sharing-revoked'); }
           if (initial && response.responseCode === 409) {
+            input.confirmFrame(0, '');
             selection.waiting('Mac 暂未共享屏幕');
             await new Promise<void>((resolve) => { setTimeout(resolve, 450); });
             continue;
           }
           if (response.responseCode === 503 && (initial || (dynamic && requested)) && retries < 14) {
             if (initial) { selection.waiting('正在获取共享屏幕…'); }
+            input.confirmFrame(0, '');
             retries += 1;
             await new Promise<void>((resolve) => { setTimeout(resolve, 350); });
             continue;
@@ -196,6 +220,8 @@ export class LanDiagnostic {
               } else if (!dynamic || !requested || geometry === latest.width + 'x' + latest.height) {
                 if (initial && current > 0 && current !== selected) { refreshDisplaysAt = 0; }
                 retries = 0;
+                const frameHeader = Object.keys(headers).find((key) => key.toLowerCase() === 'x-puradesk-control-frame');
+                input.confirmFrame(current, frameHeader ? headers[frameHeader] : '');
                 show(frame, /^[A-Za-z0-9.-]{1,160}$/.test(id) ? id : '', /^\d+x\d+$/.test(mode) ? mode : '');
                 resizing(false);
               } else {
@@ -210,6 +236,7 @@ export class LanDiagnostic {
           await new Promise<void>((resolve) => { setTimeout(resolve, 400); });
         }
       } finally {
+        input.disconnect();
         if (initial) {
           options.method = http.RequestMethod.POST;
           try { await this.request(address + '/v1/display/release', options); } catch { /* The host expires idle leases. */ }

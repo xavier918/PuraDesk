@@ -11,6 +11,7 @@ export interface SharedDisplays {
   displays: SharedDisplay[];
   selected: number;
   adaptive?: boolean;
+  control?: boolean;
 }
 
 export interface DisplaySelection {

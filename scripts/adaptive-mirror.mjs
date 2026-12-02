@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { existsSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -65,7 +66,7 @@ export function adaptiveMirror(executable, providerPath, workspace) {
       const file = join(workspace, `adaptive-${++generation}.jpg`);
       const child = spawn(executable, ['--capture-adaptive', file, String(screen.id), screen.identity, String(id)],
         { stdio: ['ignore', 'ignore', 'inherit'] });
-      const entry = { owner, identity: screen.identity, file, child, viewport, mode,
+      const entry = { owner, identity: screen.identity, file, child, viewport, mode, token: randomUUID(),
         lastRequest: Date.now(), exited: undefined };
       entry.exited = new Promise((resolve) => {
         child.once('exit', resolve);

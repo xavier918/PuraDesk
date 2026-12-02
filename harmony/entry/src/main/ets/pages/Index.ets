@@ -9,6 +9,7 @@ import { Trackpad } from '../components/Trackpad';
 import { VirtualKeyboard } from '../components/VirtualKeyboard';
 import { DiagnosticProfile, diagnosticFailure, LanDiagnostic } from '../services/LanDiagnostic';
 import { DesktopPosture, FoldPostureProvider } from '../services/FoldPostureProvider';
+import { RemoteInputEvent, RemoteInputQueue } from '../services/RemoteInput';
 
 enum InputLayout { Combined, Keyboard, Trackpad }
 
@@ -42,6 +43,10 @@ struct Index {
   @State private managedMirror: boolean = false;
   @State private selectedDisplay: number = 0;
   @State private showingDisplays: boolean = false;
+  @State private controlGranted: boolean = false;
+  @State private controlNotice: string = '';
+  private noticeTimer: number = -1;
+  private input: RemoteInputQueue = new RemoteInputQueue();
   private requestedDisplay: number = 0;
   private foregroundApplicationId: string = '';
   private posture: DesktopPosture = DesktopPosture.Unknown;
@@ -138,6 +143,7 @@ struct Index {
             this.managedMirror = true;
             this.sharedDisplays = catalog.displays;
             this.selectedDisplay = catalog.selected;
+            this.controlGranted = catalog.control === true;
             if (this.requestedDisplay > 0 && !catalog.displays.some((display) => display.id === this.requestedDisplay)) {
               this.requestedDisplay = 0;
             }
@@ -149,6 +155,10 @@ struct Index {
               this.cancelDisplayTransition();
             }
           }
+        }, this.input, (status) => {
+          if (status === 412) { this.showControlNotice('请在 Mac 上授予 PuraDesk 辅助功能权限'); }
+          else if (status === 422) { this.showControlNotice('请先点击所选屏幕中的目标窗口'); }
+          else if (status === 403) { this.showControlNotice('请在 Mac 上为此设备开启允许控制'); }
         });
     } catch (error) {
       if (this.previewing) {
@@ -178,10 +188,14 @@ struct Index {
       this.selectedDisplay = 0;
       this.requestedDisplay = 0;
       this.showingDisplays = false;
+      this.controlGranted = false;
+      this.controlNotice = '';
+      if (this.noticeTimer !== -1) { clearTimeout(this.noticeTimer); this.noticeTimer = -1; }
     }
   }
 
   private stopPreview(): void {
+    this.input.disconnect();
     this.previewing = false;
     this.desktopFrame = undefined;
     this.showingShortcuts = false;
@@ -224,6 +238,7 @@ struct Index {
   }
 
   private selectLayout(layout: InputLayout): void {
+    this.input.discardPending();
     this.inputLayout = layout;
     this.choosingLayout = false;
   }
@@ -252,6 +267,7 @@ struct Index {
   }
 
   private beginDisplayTransition(): void {
+    this.input.discardPending();
     if (!this.previewing || !this.desktopFrame) { return; }
     if (this.transitionTimer !== -1) { clearTimeout(this.transitionTimer); this.transitionTimer = -1; }
     if (this.adjustingDisplay) { return; }
@@ -278,6 +294,22 @@ struct Index {
     this.transitionTimer = -1;
     this.adjustingDisplay = false;
     this.raisedDisplay = false;
+  }
+
+  private showControlNotice(message: string): void {
+    if (!this.previewing) { return; }
+    this.controlNotice = message;
+    if (this.noticeTimer !== -1) { clearTimeout(this.noticeTimer); }
+    this.noticeTimer = setTimeout(() => { this.controlNotice = ''; this.noticeTimer = -1; }, 2400);
+  }
+
+  private sendInput(event: RemoteInputEvent): void {
+    if (!this.desktopFrame || this.adjustingDisplay || !this.previewing) { return; }
+    if (!this.controlGranted) {
+      if (event.kind === 'click' || event.kind === 'key') { this.showControlNotice('请在 Mac 上为此设备开启允许控制'); }
+      return;
+    }
+    this.input.offer(event);
   }
 
   @Builder
@@ -400,13 +432,17 @@ struct Index {
             Column({ space: 8 }) {
               Text(this.applicationShortcuts.name + '快捷键').fontSize(15).fontColor(Color.White)
               ForEach(this.applicationShortcuts.hints, (hint: ShortcutHint) => {
-                Row({ space: 12 }) {
-                  Text(hint.caption).fontSize(13).fontColor('#E5EDF2')
-                  Blank()
-                  Text(hint.keys).fontSize(13).fontColor('#D8CBF2')
-                }.width('100%')
+                Button({ type: ButtonType.Normal }) {
+                  Row({ space: 12 }) {
+                    Text(hint.caption).fontSize(13).fontColor('#E5EDF2')
+                    Blank()
+                    Text(hint.keys).fontSize(13).fontColor('#D8CBF2')
+                  }.width('100%')
+                }.width('100%').height(30).borderRadius(5).backgroundColor('#35444D')
+                  .onClick(() => this.sendInput({ kind: 'key', code: hint.code, modifiers: hint.modifiers,
+                    application: this.foregroundApplicationId }))
               }, (hint: ShortcutHint) => hint.keys)
-              Text('快捷键参考 · 远程输入待接入').fontSize(11).fontColor('#AAB2C0')
+              if (!this.controlGranted) { Text('在 Mac 开启允许控制后可发送').fontSize(11).fontColor('#AAB2C0') }
             }.width('75%').constraintSize({ maxWidth: 300 }).padding(12).borderRadius(10)
               .backgroundColor('#ED242B32')
           }
@@ -430,6 +466,13 @@ struct Index {
             .hitTestBehavior(HitTestMode.Transparent)
         }
         if (this.showingDisplays) { this.screenPicker() }
+        if (this.controlNotice) {
+          Column() {
+            Text(this.controlNotice).fontSize(12).fontColor('#EDF8F6')
+              .padding(8).borderRadius(8).backgroundColor('#E8242B32')
+            Blank()
+          }.width('100%').height('100%').padding(10).hitTestBehavior(HitTestMode.None)
+        }
       }.layoutWeight(1).width('100%').backgroundColor('#090B0E').clip(true)
         .onAreaChange((_previous, current) => {
           const ui = this.getUIContext();
@@ -481,14 +524,15 @@ struct Index {
           }
         }.width('100%').height(36)
         if (this.inputLayout !== InputLayout.Trackpad) {
-          VirtualKeyboard({ onKey: (_key, _modifiers) => {} })
-            .layoutWeight(this.inputLayout === InputLayout.Combined ? 2 : 1)
+          VirtualKeyboard({ onKey: (code, modifiers) => this.sendInput({ kind: 'key', code, modifiers }) })
+            .layoutWeight(this.inputLayout === InputLayout.Combined ? 19 : 1)
         }
         if (this.inputLayout !== InputLayout.Keyboard) {
           Trackpad({
             compact: this.inputLayout === InputLayout.Combined,
-            onMove: (_dx, _dy) => {},
-            onTap: (_button) => {}
+            onMove: (dx, dy) => this.sendInput({ kind: 'move', x: dx * 1.7, y: dy * 1.7 }),
+            onScroll: (dx, dy) => this.sendInput({ kind: 'scroll', x: dx * 2, y: dy * 2 }),
+            onTap: (button, count) => this.sendInput({ kind: 'click', button, count })
           })
         }
       }.layoutWeight(1).width('100%')

@@ -1,5 +1,5 @@
 import { execFile, spawn } from 'node:child_process';
-import { createHash, X509Certificate } from 'node:crypto';
+import { createHash, randomUUID, X509Certificate } from 'node:crypto';
 import { mkdirSync, readFileSync, rmSync, writeFileSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
@@ -16,6 +16,9 @@ export function managedMirror({ workspace, runtime, executable, host, port, ca, 
   const authority = new X509Certificate(ca);
   const selections = new Map();
   const captures = new Map();
+  const seenFrames = new Map();
+  const lastInput = new Map();
+  let inputBusy = false;
   let generation = 0;
   let catalog = [];
   let refreshAt = 0;
@@ -108,7 +111,7 @@ export function managedMirror({ workspace, runtime, executable, host, port, ca, 
     stopCapture(identity);
     const file = join(runtime, `mirror-${++generation}.jpg`);
     const child = spawn(executable, ['--capture-jpeg', file, String(id), identity], { stdio: ['ignore', 'ignore', 'inherit'] });
-    const capture = { child, file, id, lastRequest: Date.now() };
+    const capture = { child, file, id, token: randomUUID(), lastRequest: Date.now() };
     const cleanup = () => {
       if (captures.get(identity) === capture) captures.delete(identity);
       rmSync(file, { force: true });
@@ -124,6 +127,12 @@ export function managedMirror({ workspace, runtime, executable, host, port, ca, 
     void provision();
     const settings = policy();
     adaptive?.expire(settings);
+    for (const [device, frame] of seenFrames) {
+      if (Date.now() - frame.at > 3500 || !settings.devices.some((entry) => entry.id === device && entry.allowed && entry.control === true)) {
+        seenFrames.delete(device);
+        lastInput.delete(device);
+      }
+    }
     const allowed = settings.displays;
     for (const [id, capture] of captures) {
       if (!allowed.includes(id) || Date.now() - capture.lastRequest > 6000) stopCapture(id);
@@ -140,6 +149,43 @@ export function managedMirror({ workspace, runtime, executable, host, port, ca, 
     });
   }
 
+  async function control(request, response, cert, device, selected) {
+    if (device.control !== true) { response.writeHead(403).end(); return; }
+    const size = Number(request.headers['content-length']);
+    if (!Number.isInteger(size) || size < 1 || size > 4096) { response.writeHead(400).end(); return; }
+    request.setTimeout(1200);
+    let payload;
+    try {
+      const chunks = [];
+      for await (const chunk of request) chunks.push(chunk);
+      payload = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+    } catch { response.writeHead(400).end(); return; }
+    if (!payload || !Array.isArray(payload.events) || payload.events.length < 1 || payload.events.length > 12 ||
+        typeof payload.frame !== 'string' || payload.frame.length !== 36) {
+      response.writeHead(400).end(); return;
+    }
+    const latest = policy();
+    if (closed || authorization(cert, latest)?.control !== true) { response.writeHead(403).end(); return; }
+    const current = selected && (latest.adaptive !== false && adaptive?.frame(selected) || captures.get(selected.identity));
+    const seen = seenFrames.get(device.id);
+    if (!selected || !latest.displays.includes(selected.identity) || payload.display !== selected.id ||
+        payload.frame !== current?.token || payload.frame !== seen?.token || Date.now() - seen.at > 3500) {
+      response.writeHead(409).end(); return;
+    }
+    const now = Date.now();
+    if (inputBusy || now - (lastInput.get(device.id) ?? 0) < 25) { response.writeHead(429).end(); return; }
+    lastInput.set(device.id, now);
+    inputBusy = true;
+    try {
+      await run(executable, ['--input-batch', String(selected.id), selected.identity, JSON.stringify(payload.events)],
+        { timeout: 900, maxBuffer: 1024 });
+      response.writeHead(204).end();
+    } catch (error) {
+      const status = { 2: 412, 3: 400, 4: 409, 5: 422 }[error.code] ?? 503;
+      response.writeHead(status).end();
+    } finally { inputBusy = false; }
+  }
+
   async function handle(request, response, cert) {
     const url = new URL(request.url, 'http://localhost');
     if (closed || !authorization(cert, policy())) { response.writeHead(403).end(); return; }
@@ -154,12 +200,15 @@ export function managedMirror({ workspace, runtime, executable, host, port, ca, 
       response.writeHead(200, { 'Content-Type': 'text/plain' }).end('puradesk-probe-v1');
     } else if (request.method === 'GET' && url.pathname === '/v1/displays') {
       response.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
-      response.end(JSON.stringify({ displays: allowed.map(({ identity, ...display }) => display), selected: selected?.id ?? 0, adaptive: Boolean(adaptive && settings.adaptive !== false) }));
+      response.end(JSON.stringify({ displays: allowed.map(({ identity, ...display }) => display), selected: selected?.id ?? 0, adaptive: Boolean(adaptive && settings.adaptive !== false), control: device.control === true }));
     } else if (request.method === 'POST' && url.pathname === '/v1/displays/select') {
       request.resume();
       const target = allowed.find((screen) => String(screen.id) === url.searchParams.get('id'));
       if (!target) { response.writeHead(404).end(); return; }
-      if (target.identity !== selected?.identity) await adaptive?.release(device.id);
+      if (target.identity !== selected?.identity) {
+        seenFrames.delete(device.id);
+        await adaptive?.release(device.id);
+      }
       selections.set(device.id, target.identity);
       response.writeHead(204).end();
     } else if (request.method === 'POST' && url.pathname === '/v1/display/viewport') {
@@ -169,6 +218,7 @@ export function managedMirror({ workspace, runtime, executable, host, port, ca, 
       if (!selected) { response.writeHead(422).end(); return; }
       const width = Number(url.searchParams.get('width'));
       const height = Number(url.searchParams.get('height'));
+      seenFrames.delete(device.id);
       const code = await adaptive.configure(device.id, selected, width, height);
       const latest = policy();
       if (!authorization(cert, latest) || latest.adaptive === false || !latest.displays.includes(selected.identity)) {
@@ -177,8 +227,11 @@ export function managedMirror({ workspace, runtime, executable, host, port, ca, 
         return;
       }
       response.writeHead(code).end();
+    } else if (request.method === 'POST' && url.pathname === '/v1/input') {
+      await control(request, response, cert, device, selected);
     } else if (request.method === 'POST' && url.pathname === '/v1/display/release') {
       request.resume();
+      seenFrames.delete(device.id);
       await adaptive?.release(device.id);
       response.writeHead(204).end();
     } else if (request.method === 'GET' && url.pathname === '/v1/video/frame.jpg') {
@@ -189,12 +242,14 @@ export function managedMirror({ workspace, runtime, executable, host, port, ca, 
         const frame = readFileSync(capture.file);
         let app = '';
         try { app = readFileSync(`${capture.file}.app-id`, 'utf8').trim(); } catch { /* Frame may precede app context. */ }
+        if (device.control === true) seenFrames.set(device.id, { token: capture.token, at: Date.now() });
         response.writeHead(200, {
           'Content-Type': 'image/jpeg', 'Cache-Control': 'no-store', 'Content-Length': frame.length,
           'x-puradesk-foreground': /^[A-Za-z0-9.-]{1,160}$/.test(app) ? app : '',
           'x-puradesk-display-id': String(selected.id),
           'x-puradesk-display-mode': managed ? `${managed.mode.width}x${managed.mode.height}` : `${selected.width}x${selected.height}`,
-          'x-puradesk-viewport': managed?.viewport ?? ''
+          'x-puradesk-viewport': managed?.viewport ?? '',
+          'x-puradesk-control-frame': device.control === true ? capture.token : ''
         }).end(frame);
       } catch {
         response.writeHead(503).end();
