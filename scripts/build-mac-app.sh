@@ -3,6 +3,14 @@ set -eu
 repo_dir=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 package="$repo_dir/macos/PuraDeskHost"
 node_binary=$(command -v node)
+signing_identity=${PURADESK_SIGN_IDENTITY:-}
+if [ -z "$signing_identity" ]; then
+  signing_identity=$(/usr/bin/security find-identity -v -p codesigning | awk '
+    /"Apple Development:/ { identity = $2; count++ }
+    END { if (count == 1) print identity }
+  ')
+fi
+signing_identity=${signing_identity:--}
 provider=${1:-}
 case "$provider" in
   '') ;;
@@ -30,7 +38,7 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
   <key>LSMinimumSystemVersion</key><string>14.0</string>
 </dict></plist>
 PLIST
-codesign --force --sign - "$app/Contents/Resources/node"
-codesign --force --sign - "$app"
+codesign --force --timestamp=none --sign "$signing_identity" "$app/Contents/Resources/node"
+codesign --force --timestamp=none --sign "$signing_identity" "$app"
 codesign --verify --deep --strict "$app"
 printf '%s\n' "$app"
