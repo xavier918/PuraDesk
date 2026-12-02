@@ -1,5 +1,10 @@
 # Duo Mac source analysis
 
+- 状态：已归档
+- 负责人：PuraDesk 项目组
+- 创建日期：2026-12-01
+- 最后更新：2026-12-02
+
 Analyzed upstream: `Fume-Finance/duo-mac`, `main`, on 2026-12-01. The source archive was fetched from GitHub for inspection; it is not vendored into PuraDesk.
 
 ## License

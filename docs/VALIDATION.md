@@ -1,6 +1,11 @@
 # Validation ledger
 
-Updated 2026-12-02 (Asia/Shanghai).
+- Status: maintained
+- Owner: PuraDesk project team
+- Created: 2026-12-01
+- Updated: 2026-12-02 (Asia/Shanghai)
+
+See the [active task list](story/v0.1-task-list.md) for scope and priorities.
 
 | Capability | Status | Evidence / next action |
 |---|---|---|
@@ -21,6 +26,7 @@ Updated 2026-12-02 (Asia/Shanghai).
 | Desktop fill and camera inset | COMPILED; DEVICE_VERIFY | User photo showed the desktop preview on Pura X Max with letterboxing and the camera overlapping the arrow cluster. The new signed HAP compiled, installed, and launched. Verify default cover, full-frame fallback and key clearance in half-fold mode. |
 | Full-frame desktop and source selection | COMPILED; DEVICE_VERIFY | Reverted cover rendering after user confirmed it cropped the desktop. The HAP compiled, signed and installed. The Swift host listed both displays; an explicit capture on each did not produce a frame in the local smoke test (ScreenCaptureKit continuation warning). A matching source display and phone playback are still unverified. |
 | Dynamic extended desktop | MAC_RUNTIME_VERIFIED; DEVICE_VERIFY | An isolated what-screen provider (upstream revision 43014cf) created the requested modes via the authenticated preview endpoint. Decoded SCStream JPEG dimensions matched the Mac display at 853×1280, 1280×853, and 1280×960 for portrait, landscape, and a folded viewport example. The viewport endpoint rejected a request without a client certificate. The provider changed the CoreGraphics display ID during mode changes; verify window placement across rotation. Signed HAP and profile installed via USB. Phone lock screen prevented launch (10106102); automatic fold/rotation, full usable window area and resize feedback remain for the device run. |
+| Dynamic viewport sizing | USER_ACCEPTED (provisional) | On 2026-12-02 the user accepted the trial sizing and identified the displayed desktop as extended. Mirroring and physical display switching require separate acceptance. |
 | Pura X Max half-fold detection | DEVICE_VERIFY | Verify posture callbacks, angle range, transitions and lifecycle |
 | Pura X Max crease coordinate | DEVICE_VERIFY | Compare API/window area with physical crease in all rotations |
 | HUKS persistent identity | SDK_VERIFY + DEVICE_VERIFY | Implement after selecting available SDK API level |

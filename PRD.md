@@ -1,5 +1,10 @@
 # PuraDesk product requirements
 
+- 状态：维护中
+- 负责人：PuraDesk 项目组
+- 创建日期：2026-12-01
+- 最后更新：2026-12-02
+
 See [hover layout and input specification](docs/HOVER_INPUT.md) for the foldable interaction requirements.
 
 ## Product statement

@@ -20,3 +20,7 @@
 
 Run `./scripts/check.sh`. A platform feature is complete only after its relevant build and, where required, real-device check is recorded in `docs/VALIDATION.md`.
 
+
+## Project documentation
+
+Use [the documentation index](docs/README.md) and keep the [active task list](docs/story/v0.1-task-list.md) current with each delivery. Update the affected story or defect in the same change. Record build evidence, real-device verification and user acceptance separately in `docs/VALIDATION.md`.

@@ -1,5 +1,12 @@
 # Roadmap
 
+- 状态：维护中
+- 负责人：PuraDesk 项目组
+- 创建日期：2026-12-01
+- 最后更新：2026-12-02
+
+See the [active V0.1 task list](docs/story/v0.1-task-list.md) for current progress, blockers and acceptance.
+
 ## V0.1 — engineering baseline (current)
 
 - [x] Independent repository and module layout

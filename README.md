@@ -1,8 +1,17 @@
 # PuraDesk
 
+- 状态：维护中
+- 负责人：PuraDesk 项目组
+- 创建日期：2026-12-01
+- 最后更新：2026-12-02
+
 HarmonyOS remote desktop for a Mac, designed around the Huawei Pura X Max half-fold posture. The upper pane is the live Mac desktop; the lower pane provides a MacBook-style keyboard and multitouch trackpad.
 
 This repository is in active V0.1 development. It contains a compiling Swift protocol/security baseline and an ArkTS UI/project scaffold; it does **not** yet expose a network control listener. That listener is deliberately gated on mutual authentication and encrypted transport.
+
+## 项目进度
+
+查看 [当前任务与验收状态](docs/story/v0.1-task-list.md) 或 [项目文档总览](docs/README.md)。
 
 ## Build
 
