@@ -21,6 +21,8 @@ struct Index {
   @State private checking: boolean = false;
   @State private previewing: boolean = false;
   @State private desktopFrame?: image.PixelMap = undefined;
+  @State private fitDesktop: boolean = false;
+  @StorageProp('keyboardCutoutInsetPx') private keyboardCutoutInsetPx: number = 0;
   private profile?: DiagnosticProfile;
 
   private diagnostic(): LanDiagnostic {
@@ -134,6 +136,13 @@ struct Index {
     this.choosingLayout = false;
   }
 
+  private inputBottomInset(): number {
+    if (this.inputLayout !== InputLayout.Keyboard) { return 16; }
+    const ui = this.getUIContext();
+    // Preserve room for the Pura X Max corner camera even when a cutout is not reported.
+    return Math.max(ui.px2vp(this.keyboardCutoutInsetPx), 28) + ui.px2vp(12);
+  }
+
   @Builder
   layoutOption(label: string, layout: InputLayout, glyph: InputGlyphKind) {
     Button({ type: ButtonType.Normal }) {
@@ -164,11 +173,12 @@ struct Index {
             Text(this.status).fontSize(12).fontColor('#AAB2C0')
           }.width('90%').constraintSize({ maxWidth: 360 }).padding(12).borderRadius(12).backgroundColor('#181B21')
         } else if (this.desktopFrame) {
-          Image(this.desktopFrame).width('100%').height('100%').objectFit(ImageFit.Contain)
+          Image(this.desktopFrame).width('100%').height('100%')
+            .objectFit(this.fitDesktop ? ImageFit.Contain : ImageFit.Cover)
         } else {
           Text(this.status).fontSize(14).fontColor('#AAB2C0')
         }
-      }.layoutWeight(1).width('100%').backgroundColor('#090B0E')
+      }.layoutWeight(1).width('100%').backgroundColor('#090B0E').clip(true)
       Column({ space: 6 }) {
         Row({ space: 6 }) {
           if (this.choosingLayout) {
@@ -183,6 +193,17 @@ struct Index {
               .onClick(() => this.cycleLayout())
           }
           Blank()
+          if (this.choosingLayout && this.previewing) {
+            Button({ type: ButtonType.Normal }) {
+              InputGlyph({ kind: InputGlyphKind.Fit })
+            }.width(38).height(32).padding(0).borderRadius(7)
+              .backgroundColor(this.fitDesktop ? '#6F5199' : '#28353D')
+              .accessibilityText(this.fitDesktop ? '铺满上屏' : '显示完整桌面')
+              .onClick(() => {
+                this.fitDesktop = !this.fitDesktop;
+                this.choosingLayout = false;
+              })
+          }
           Button({ type: ButtonType.Normal }) {
             InputGlyph({ kind: this.choosingLayout ? InputGlyphKind.Close : InputGlyphKind.More })
           }.width(38).height(32).padding(0).borderRadius(7).backgroundColor('#28353D')
@@ -209,8 +230,7 @@ struct Index {
           })
         }
       }.layoutWeight(1).width('100%')
-        .padding({ top: 6, left: 6, right: 6,
-          bottom: this.inputLayout === InputLayout.Keyboard ? this.getUIContext().px2vp(12) : 16 })
+        .padding({ top: 6, left: 6, right: 6, bottom: this.inputBottomInset() })
         .backgroundColor('#181B21')
     }.width('100%').height('100%')
   }
