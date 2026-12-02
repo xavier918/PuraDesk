@@ -12,6 +12,7 @@ export interface DiagnosticProfile {
   pin: string;
   cert: string;
   key: string;
+  expiresAt?: number;
 }
 
 export class LanDiagnostic {
@@ -27,17 +28,19 @@ export class LanDiagnostic {
     options.maxSelectNumber = 1;
     const selected = await selector.select(options);
     if (selected.length === 0) { return undefined; }
-    return this.readProfile(selected[0]);
+    const profile = this.readProfile(selected[0]);
+    this.writeFile(this.profilePath(), JSON.stringify(profile));
+    return profile;
   }
 
-  takeStagedProfile(): DiagnosticProfile | undefined {
-    const path = `${this.context.filesDir}/puradesk-probe.json`;
+  private profilePath(): string {
+    return `${this.context.filesDir}/puradesk-probe.json`;
+  }
+
+  loadSavedProfile(): DiagnosticProfile | undefined {
+    const path = this.profilePath();
     if (!fileIo.accessSync(path)) { return undefined; }
-    try {
-      return this.readProfile(path);
-    } finally {
-      this.removePem(path);
-    }
+    return this.readProfile(path);
   }
 
   private readProfile(path: string): DiagnosticProfile {
@@ -49,6 +52,13 @@ export class LanDiagnostic {
       !/^-----BEGIN (RSA )?PRIVATE KEY-----/.test(profile.key) ||
       typeof profile.pin !== 'string' || !/^[A-Za-z0-9+/]{43}=$/.test(profile.pin)) {
       throw new Error('Invalid diagnostic profile');
+    }
+    if (profile.expiresAt === undefined) {
+      profile.expiresAt = Date.now() + 24 * 60 * 60 * 1000;
+      if (path === this.profilePath()) { this.writeFile(path, JSON.stringify(profile)); }
+    }
+    if (!Number.isFinite(profile.expiresAt) || profile.expiresAt <= Date.now()) {
+      throw new Error('profile-expired');
     }
     return profile;
   }
@@ -104,8 +114,8 @@ export class LanDiagnostic {
     const keyPath = `${directory}/puradesk-probe.key`;
     const certPath = `${directory}/puradesk-probe.pem`;
     try {
-      this.writePem(keyPath, profile.key);
-      this.writePem(certPath, profile.cert);
+      this.writeFile(keyPath, profile.key);
+      this.writeFile(certPath, profile.cert);
       await operation(`https://${endpoint.host}:${endpoint.port}`, {
         method: http.RequestMethod.GET,
         expectDataType: http.HttpDataType.STRING,
@@ -133,7 +143,7 @@ export class LanDiagnostic {
     }
   }
 
-  private writePem(path: string, value: string): void {
+  private writeFile(path: string, value: string): void {
     const file = fileIo.openSync(path, fileIo.OpenMode.CREATE | fileIo.OpenMode.WRITE_ONLY | fileIo.OpenMode.TRUNC);
     try {
       fileIo.writeSync(file.fd, value);

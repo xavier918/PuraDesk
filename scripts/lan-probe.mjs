@@ -46,7 +46,8 @@ const client = read('phone.pem');
 const pin = createHash('sha256')
   .update(new X509Certificate(cert).publicKey.export({ format: 'der', type: 'spki' }))
   .digest('base64');
-write('puradesk-probe.json', JSON.stringify({ host, port, ca, pin, cert: client, key: read('phone.key') }));
+const expiresAt = Date.parse(new X509Certificate(client).validTo);
+write('puradesk-probe.json', JSON.stringify({ host, port, ca, pin, cert: client, key: read('phone.key'), expiresAt }));
 
 const expectedClient = new X509Certificate(client).fingerprint256;
 const framePath = join(workspace, 'desktop.jpg');

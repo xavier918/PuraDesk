@@ -39,10 +39,17 @@ struct Index {
     this.showingConnection = !this.showingConnection;
     if (!this.showingConnection || this.checking) { return; }
     try {
-      const profile = this.diagnostic().takeStagedProfile();
-      if (profile) { this.setProfile(profile); }
-    } catch {
-      this.status = '无法读取 USB 导入的诊断配置';
+      const profile = this.diagnostic().loadSavedProfile();
+      if (profile && (!this.profile || profile.pin !== this.profile.pin)) {
+        this.setProfile(profile);
+      } else if (!profile) {
+        this.status = '请先导入诊断配置，再连接 Mac';
+      }
+    } catch (error) {
+      this.profile = undefined;
+      this.hasProfile = false;
+      this.status = (error as BusinessError).message === 'profile-expired' ?
+        '诊断配置已过期，请导入新配置' : '无法读取诊断配置，请重新导入';
     }
   }
 

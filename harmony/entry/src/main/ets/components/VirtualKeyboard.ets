@@ -103,9 +103,12 @@ export struct VirtualKeyboard {
 
   @Builder
   vectorSymbol(label: string) {
-    Path({ width: 16, height: 12, commands: keySymbol(label) })
-      .fill(Color.Transparent).stroke('#E5EDF2').strokeWidth(1.25)
-      .strokeLineJoin(LineJoinStyle.Round).strokeLineCap(LineCapStyle.Round)
+    Stack() {
+      Path({ width: '16px', height: '12px', commands: keySymbol(label) })
+        .fill(Color.Transparent).stroke('#E5EDF2').strokeWidth('1.25px')
+        .strokeLineJoin(LineJoinStyle.Round).strokeLineCap(LineCapStyle.Round)
+        .scale({ x: this.getUIContext().vp2px(1), y: this.getUIContext().vp2px(1) })
+    }.width(16).height(12).hitTestBehavior(HitTestMode.None)
   }
 
   @Builder

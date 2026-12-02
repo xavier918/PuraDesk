@@ -29,11 +29,14 @@ export struct InputGlyph {
   @Prop kind: InputGlyphKind = InputGlyphKind.More;
 
   build() {
-    Path({ width: 24, height: 24, commands: glyphPath(this.kind) })
-      .fill(Color.Transparent)
-      .stroke('#F1EDF9')
-      .strokeWidth(this.kind === InputGlyphKind.More ? 2.5 : 1.5)
-      .strokeLineCap(LineCapStyle.Round)
-      .strokeLineJoin(LineJoinStyle.Round)
+    Stack() {
+      Path({ width: '24px', height: '24px', commands: glyphPath(this.kind) })
+        .fill(Color.Transparent)
+        .stroke('#F1EDF9')
+        .strokeWidth(this.kind === InputGlyphKind.More ? '2.5px' : '1.7px')
+        .strokeLineCap(LineCapStyle.Round)
+        .strokeLineJoin(LineJoinStyle.Round)
+        .scale({ x: this.getUIContext().vp2px(1), y: this.getUIContext().vp2px(1) })
+    }.width(24).height(24).hitTestBehavior(HitTestMode.None)
   }
 }
