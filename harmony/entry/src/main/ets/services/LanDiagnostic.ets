@@ -83,7 +83,7 @@ export class LanDiagnostic {
 
   async preview(endpoint: Endpoint, profile: DiagnosticProfile, active: () => boolean,
     viewport: () => PreviewViewport, resizing: (pending: boolean) => void,
-    show: (frame: image.PixelMap, applicationId: string, sourceMode: string) => void,
+    show: (frame: image.PixelMap, sourceMode: string) => void, applicationChanged: (id: string) => void,
     selection: DisplaySelection, input: RemoteInputQueue, inputNotice: (status: number) => void): Promise<void> {
     await this.withCredentials(endpoint, profile, async (address, options) => {
       const initial = await this.readDisplays(address, options);
@@ -125,6 +125,7 @@ export class LanDiagnostic {
           if (initial && desired !== attemptedDisplay) {
             attemptedDisplay = desired;
             if (desired > 0 && desired !== selected) {
+              applicationChanged('');
               options.method = http.RequestMethod.POST;
               const result = await this.request(`${address}/v1/displays/select?id=${desired}`, options);
               options.method = http.RequestMethod.GET;
@@ -183,6 +184,7 @@ export class LanDiagnostic {
           if (response.responseCode === 403) { throw new Error('sharing-revoked'); }
           if (initial && response.responseCode === 409) {
             input.confirmFrame(0, '');
+            applicationChanged('');
             frameTag = '';
             selection.waiting('Mac 暂未共享屏幕');
             await new Promise<void>((resolve) => { setTimeout(resolve, 450); });
@@ -191,6 +193,7 @@ export class LanDiagnostic {
           if (response.responseCode === 503 && (initial || (dynamic && requested)) && retries < 14) {
             if (initial) { selection.waiting('正在获取共享屏幕…'); }
             input.confirmFrame(0, '');
+            applicationChanged('');
             frameTag = '';
             retries += 1;
             await new Promise<void>((resolve) => { setTimeout(resolve, 350); });
@@ -220,8 +223,11 @@ export class LanDiagnostic {
           if (initial && current > 0 && current !== selected) { refreshDisplaysAt = 0; }
           retries = 0;
           const token = this.header(headers, 'x-puradesk-control-frame');
+          const application = this.header(headers, 'x-puradesk-foreground');
+          const applicationId = /^[A-Za-z0-9.-]{1,160}$/.test(application) ? application : '';
           if (response.responseCode === 304) {
             input.confirmFrame(current, token);
+            applicationChanged(applicationId);
           } else if (response.result instanceof ArrayBuffer) {
             const source = image.createImageSource(response.result);
             try {
@@ -229,11 +235,11 @@ export class LanDiagnostic {
               const settled = viewport();
               if (active() && (!initial || selection.requested() === attemptedDisplay) &&
                 (!dynamic || !requested || geometry === settled.width + 'x' + settled.height)) {
-                const app = this.header(headers, 'x-puradesk-foreground');
                 const mode = this.header(headers, 'x-puradesk-display-mode');
                 frameTag = this.header(headers, 'etag');
                 input.confirmFrame(current, token);
-                show(frame, /^[A-Za-z0-9.-]{1,160}$/.test(app) ? app : '', /^\d+x\d+$/.test(mode) ? mode : '');
+                applicationChanged(applicationId);
+                show(frame, /^\d+x\d+$/.test(mode) ? mode : '');
               } else {
                 await frame.release();
                 continue;

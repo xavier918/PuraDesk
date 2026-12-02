@@ -1,3 +1,4 @@
+import ApplicationServices
 import CoreGraphics
 import CoreImage
 import CoreMedia
@@ -26,21 +27,29 @@ enum DesktopPreview {
         configuration.minimumFrameInterval = CMTime(value: 1, timescale: 18)
         configuration.queueDepth = 3
         let filter = SCContentFilter(display: display, excludingWindows: exclusions)
-        let contextPath = destination.appendingPathExtension("app-id")
-        var lastApplicationID: String?
         let (frames, continuation) = AsyncThrowingStream<Data, Error>.makeStream(bufferingPolicy: .bufferingNewest(1))
         let output = JPEGOutput(continuation: continuation)
         let stream = SCStream(filter: filter, configuration: configuration, delegate: output)
         try stream.addStreamOutput(output, type: .screen, sampleHandlerQueue: DispatchQueue(label: "PuraDesk.jpeg"))
         try await stream.startCapture()
-
-        do {
-            for try await data in frames {
-                let applicationID = await ForegroundApplication.bundleID()
+        let contextPath = destination.appendingPathExtension("app-id")
+        let context = Task { @MainActor in
+            var lastApplicationID: String?
+            while !Task.isCancelled {
+                let applicationID = AXIsProcessTrusted()
+                    ? ForegroundApplication.focused(in: CGDisplayBounds(sourceID))?.bundleIdentifier ?? ""
+                    : ""
                 if applicationID != lastApplicationID,
                    (try? Data(applicationID.utf8).write(to: contextPath, options: .atomic)) != nil {
                     lastApplicationID = applicationID
                 }
+                try? await Task.sleep(for: .milliseconds(220))
+            }
+        }
+        defer { context.cancel() }
+
+        do {
+            for try await data in frames {
                 try data.write(to: destination, options: .atomic)
             }
         } catch {

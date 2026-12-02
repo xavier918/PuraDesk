@@ -28,7 +28,6 @@ struct Index {
   @State private desktopFrame?: image.PixelMap = undefined;
   private retiredFrames: image.PixelMap[] = [];
   @State private applicationShortcuts?: ApplicationShortcuts = undefined;
-  @State private showingShortcuts: boolean = false;
   @State private fullscreenDesktop: boolean = false;
   @State private viewportWidth: number = 0;
   @State private viewportHeight: number = 0;
@@ -125,7 +124,7 @@ struct Index {
     try {
       await this.diagnostic().preview({ host: this.host.trim(), port: Number(this.port) }, profile,
         () => this.previewing, () => ({ width: this.viewportWidth, height: this.viewportHeight }),
-        (pending) => { if (pending) { this.beginDisplayTransition(); } else { this.finishDisplayTransition(); } }, (frame, applicationId, sourceMode) => {
+        (pending) => { if (pending) { this.beginDisplayTransition(); } else { this.finishDisplayTransition(); } }, (frame, sourceMode) => {
           this.presentFrame(frame);
           this.sourceMode = sourceMode;
           if (this.showDisplayInfo) {
@@ -133,12 +132,7 @@ struct Index {
             this.frameWidth = size.width;
             this.frameHeight = size.height;
           }
-          if (applicationId !== this.foregroundApplicationId) {
-            this.foregroundApplicationId = applicationId;
-            this.applicationShortcuts = shortcutsFor(applicationId);
-            if (!this.applicationShortcuts) { this.showingShortcuts = false; }
-          }
-        }, {
+        }, (applicationId) => this.updateApplicationShortcuts(applicationId), {
           requested: () => this.requestedDisplay,
           update: (catalog: SharedDisplays) => {
             this.managedMirror = true;
@@ -177,9 +171,7 @@ struct Index {
       this.previewing = false;
       this.checking = false;
       this.clearFrame();
-      this.foregroundApplicationId = '';
-      this.applicationShortcuts = undefined;
-      this.showingShortcuts = false;
+      this.updateApplicationShortcuts('');
       this.fullscreenDesktop = false;
       this.showDisplayInfo = false;
       this.cancelDisplayTransition();
@@ -218,7 +210,7 @@ struct Index {
     this.input.disconnect();
     this.previewing = false;
     this.clearFrame();
-    this.showingShortcuts = false;
+    this.updateApplicationShortcuts('');
     this.cancelDisplayTransition();
     this.status = '已停止预览';
   }
@@ -268,6 +260,46 @@ struct Index {
     const ui = this.getUIContext();
     // Preserve room for the Pura X Max corner camera even when a cutout is not reported.
     return Math.max(ui.px2vp(this.keyboardCutoutInsetPx), 28) + ui.px2vp(12);
+  }
+
+  private updateApplicationShortcuts(applicationId: string): void {
+    if (applicationId === this.foregroundApplicationId) { return; }
+    this.foregroundApplicationId = applicationId;
+    this.applicationShortcuts = shortcutsFor(applicationId);
+  }
+
+  private sendShortcut(applicationId: string, hint: ShortcutHint): void {
+    if (applicationId !== this.foregroundApplicationId) { return; }
+    this.sendInput({ kind: 'key', code: hint.code, modifiers: hint.modifiers, application: applicationId });
+  }
+
+  @Builder
+  activeShortcutBar() {
+    if (this.applicationShortcuts && !this.showingDisplays && !this.choosingLayout) {
+      ForEach([this.applicationShortcuts], (application: ApplicationShortcuts) => {
+        this.shortcutBar(application)
+      }, (application: ApplicationShortcuts) => application.applicationId)
+    }
+  }
+
+  @Builder
+  shortcutBar(application: ApplicationShortcuts) {
+    Row({ space: 4 }) {
+      Text(application.name).fontSize(11).fontColor('#D6CBEB').maxLines(1)
+        .padding({ left: 5, right: 3 })
+      ForEach(application.hints, (hint: ShortcutHint) => {
+        Button({ type: ButtonType.Normal }) {
+          Row({ space: 3 }) {
+            Text(hint.caption).fontSize(10).fontColor('#F1EDF9').maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
+            Text(hint.keys).fontSize(10).fontColor('#D8CBF2').maxLines(1)
+          }.width('100%')
+        }.layoutWeight(1).height(28).padding({ left: 5, right: 5 }).borderRadius(5)
+          .backgroundColor('#3C354A').enabled(this.controlGranted)
+          .accessibilityText(application.name + '：' + hint.caption + '，' + hint.keys)
+          .onClick(() => this.sendShortcut(application.applicationId, hint))
+      }, (hint: ShortcutHint) => application.applicationId + ':' + hint.keys)
+    }.width('100%').height(34).padding(3).borderRadius(8).backgroundColor('#EC232126')
   }
 
   @Builder
@@ -370,7 +402,6 @@ struct Index {
       .onClick(() => {
         this.beginDisplayTransition();
         this.fullscreenDesktop = !this.fullscreenDesktop;
-        this.showingShortcuts = false;
       })
   }
 
@@ -378,7 +409,7 @@ struct Index {
   screenPickerButton() {
     Button('屏幕').fontSize(12).height(32).backgroundColor('#E828353D')
       .accessibilityText('选择共享屏幕')
-      .onClick(() => { this.showingDisplays = !this.showingDisplays; this.showingShortcuts = false; })
+      .onClick(() => { this.showingDisplays = !this.showingDisplays; })
   }
 
   @Builder
@@ -403,6 +434,7 @@ struct Index {
           .backgroundColor(display.id === this.selectedDisplay ? '#6F5199' : '#28353D')
           .onClick(() => {
             if (display.id !== this.selectedDisplay) {
+              this.updateApplicationShortcuts('');
               this.requestedDisplay = display.id;
               this.status = '正在切换屏幕…';
               this.beginDisplayTransition();
@@ -450,38 +482,17 @@ struct Index {
               Blank()
             }.width('100%').height('100%').padding(8).hitTestBehavior(HitTestMode.None)
           }
-          if (this.showingShortcuts && this.applicationShortcuts) {
-            Column({ space: 8 }) {
-              Text(this.applicationShortcuts.name + '快捷键').fontSize(15).fontColor(Color.White)
-              ForEach(this.applicationShortcuts.hints, (hint: ShortcutHint) => {
-                Button({ type: ButtonType.Normal }) {
-                  Row({ space: 12 }) {
-                    Text(hint.caption).fontSize(13).fontColor('#E5EDF2')
-                    Blank()
-                    Text(hint.keys).fontSize(13).fontColor('#D8CBF2')
-                  }.width('100%')
-                }.width('100%').height(30).borderRadius(5).backgroundColor('#35444D')
-                  .onClick(() => this.sendInput({ kind: 'key', code: hint.code, modifiers: hint.modifiers,
-                    application: this.foregroundApplicationId }))
-              }, (hint: ShortcutHint) => hint.keys)
-              if (!this.controlGranted) { Text('在 Mac 开启允许控制后可发送').fontSize(11).fontColor('#AAB2C0') }
-            }.width('75%').constraintSize({ maxWidth: 300 }).padding(12).borderRadius(10)
-              .backgroundColor('#ED242B32')
-          }
         } else {
           Text(this.status).fontSize(14).fontColor('#AAB2C0')
         }
         if (this.fullscreenDesktop && this.previewing) {
           Column() {
             Blank()
+            this.activeShortcutBar()
             Row({ space: 6 }) {
               if (this.showDisplayInfo && this.desktopFrame) { this.displayInfo() }
               Blank()
               if (this.managedMirror) { this.screenPickerButton() }
-              if (this.applicationShortcuts) {
-                Button('快捷键').fontSize(12).height(32).backgroundColor('#E828353D')
-                  .onClick(() => { this.showingShortcuts = !this.showingShortcuts; this.showingDisplays = false; })
-              }
               this.displayButton()
             }.width('100%')
           }.width('100%').height('100%').padding({ left: 12, right: 12, bottom: 28 })
@@ -518,11 +529,6 @@ struct Index {
             }.width(45).height(32).padding(0).borderRadius(7).backgroundColor('#6F5199')
               .accessibilityText('当前布局：' + this.layoutTitle() + '，点击切换')
               .onClick(() => this.cycleLayout())
-            if (this.previewing && this.applicationShortcuts) {
-              Button('快捷键').fontSize(12)
-                .height(32).backgroundColor('#353535')
-                .onClick(() => { this.showingShortcuts = !this.showingShortcuts; this.showingDisplays = false; })
-            }
           }
           Blank()
           if (this.previewing) {
@@ -545,6 +551,7 @@ struct Index {
               .onClick(() => this.previewing ? this.stopPreview() : this.toggleConnection())
           }
         }.width('100%').height(36)
+        this.activeShortcutBar()
         if (this.inputLayout !== InputLayout.Trackpad) {
           VirtualKeyboard({ onKey: (code, modifiers) => this.sendInput({ kind: 'key', code, modifiers }) })
             .layoutWeight(this.inputLayout === InputLayout.Combined ? 19 : 1)

@@ -3,7 +3,7 @@
 - Status: maintained
 - Owner: PuraDesk project team
 - Created: 2026-12-01
-- Updated: 2026-12-02 (Asia/Shanghai)
+- Updated: 2026-12-03 (Asia/Shanghai)
 
 See the [active task list](story/v0.1-task-list.md) for scope and priorities.
 
@@ -39,6 +39,7 @@ See the [active task list](story/v0.1-task-list.md) for scope and priorities.
 | Keyboard legends and trackpad surface | COMPILED; DEVICE_VERIFIED in combined layout | The signed HAP ran on Pura X Max. Visual inspection confirmed corner-aligned Shift, four-loop Command, split fn/Globe, and the Mission Control key. The gray deck uses a subtle grain and the trackpad has no stroke. UI bounds measured 674×364 px (1.85:1). Keyboard-only camera clearance and trackpad-only layout remain DEVICE_VERIFY. |
 | Mission Control and switching Spaces | COMPILED; USER_ACCEPTED | On 2026-12-02 the user confirmed the retest passed on the updated Mac host and Pura X Max. The three system shortcuts send to the selected display, moving the pointer there if needed. Regular app input retains its focused-window check. The authenticated control fixture passed. |
 | Light keyboard haptics | COMPILED; DEVICE_VERIFIED; USER_ACCEPTED | Following user feedback, the requested intensity increased from 20 to 25 of 100. The signed HAP launched on Pura X Max and a test key registered one soft pulse. The user tested the new intensity and accepted the feel. |
+| Contextual application shortcuts | COMPILED; MAC_RUNTIME_VERIFIED; DEVICE_VERIFY | Swift checks and the signed HarmonyOS build passed. A live authenticated session published Finder when its focused window was on the selected display and cleared the application when Finder was focused on the other display. A Finder shortcut created a folder in an isolated test directory; a stale Terminal shortcut was rejected with 422. A TLS fixture verified that HTTP 304 can carry updated application metadata without another JPEG. The signed HAP installed on Pura X Max; automatic launch was blocked by the lock screen (10106102). |
 | Pura X Max half-fold detection | DEVICE_VERIFY | Verify posture callbacks, angle range, transitions and lifecycle |
 | Pura X Max crease coordinate | DEVICE_VERIFY | Compare API/window area with physical crease in all rotations |
 | HUKS persistent identity | SDK_VERIFY + DEVICE_VERIFY | Implement after selecting available SDK API level |

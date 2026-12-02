@@ -103,7 +103,7 @@ final class InputController {
                 let plain = action.application == nil && (bits & 30) == 0
                 let cached = plain && NSWorkspace.shared.frontmostApplication?.processIdentifier == typingPID ? typingPID : nil
                 guard let code = action.code.flatMap({ Self.codes[$0] }),
-                      let pid = cached ?? focusedApplication(in: bounds, matching: action.application) else {
+                      let pid = cached ?? ForegroundApplication.focused(in: bounds, matching: action.application)?.processIdentifier else {
                     throw InputError.focusOutsideDisplay
                 }
                 typingPID = plain ? pid : nil
@@ -129,21 +129,6 @@ final class InputController {
         let bounds = CGDisplayBounds(source)
         guard bounds.width > 0, bounds.height > 0 else { throw InputError.displayUnavailable }
         return bounds
-    }
-
-    @MainActor private func focusedApplication(in bounds: CGRect, matching bundleID: String?) -> pid_t? {
-        guard let application = NSWorkspace.shared.frontmostApplication,
-              bundleID == nil || bundleID == application.bundleIdentifier else { return nil }
-        let element = AXUIElementCreateApplication(application.processIdentifier)
-        AXUIElementSetMessagingTimeout(element, 0.15)
-        var target: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(element, kAXFocusedWindowAttribute as CFString, &target) == .success,
-              let target, CFGetTypeID(target) == AXUIElementGetTypeID() else { return nil }
-        let window = target as! AXUIElement
-        AXUIElementSetMessagingTimeout(window, 0.15)
-        guard let frame = MirrorWindowPlacement.frame(of: window),
-              bounds.contains(CGPoint(x: frame.midX, y: frame.midY)) else { return nil }
-        return application.processIdentifier
     }
 
     private func postMouse(_ type: CGEventType, at point: CGPoint, button: CGMouseButton, clicks: Int = 0) {
