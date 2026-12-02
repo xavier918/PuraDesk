@@ -1,3 +1,4 @@
+import { vibrator } from '@kit.SensorServiceKit';
 import { keyCode, modifierBits } from '../model/KeyboardCodes';
 
 interface Keycap {
@@ -91,6 +92,29 @@ export struct VirtualKeyboard {
   @State private capsLock: boolean = false;
   private lastModifierAt: number = 0;
   private lastModifier: string = '';
+  private hapticsSupported: boolean = false;
+  private lastHapticAt: number = 0;
+
+  aboutToAppear(): void {
+    try {
+      this.hapticsSupported = vibrator.isSupportEffectSync(vibrator.HapticFeedback.EFFECT_SOFT);
+    } catch {
+      this.hapticsSupported = false;
+    }
+  }
+
+  private keyFeedback(): void {
+    const now = Date.now();
+    if (!this.hapticsSupported || now - this.lastHapticAt < 32) { return; }
+    this.lastHapticAt = now;
+    try {
+      void vibrator.startVibration({
+        type: 'preset', effectId: vibrator.HapticFeedback.EFFECT_SOFT, intensity: 20
+      }, { usage: 'touch' }).catch(() => {});
+    } catch {
+      // Keep the key responsive if the system rejects haptics.
+    }
+  }
 
   private emit(label: string): void {
     const modifiers = MODIFIERS.filter((keyLabel: string) =>
@@ -102,6 +126,7 @@ export struct VirtualKeyboard {
   }
 
   private press(cap: Keycap): void {
+    this.keyFeedback();
     const label = cap.label;
     if (label === 'MissionControl') {
       this.armed = '';
@@ -256,7 +281,10 @@ export struct VirtualKeyboard {
         }.padding(0)
           .width('100%').layoutWeight(1).borderRadius(4).backgroundColor(KEY_COLOR)
           .accessibilityText(label === '↑' ? '向上' : '向下')
-          .onClick(() => this.emit(label))
+          .onClick(() => {
+            this.keyFeedback();
+            this.emit(label);
+          })
       })
     }.height('100%').layoutWeight(4)
   }
