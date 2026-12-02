@@ -21,7 +21,6 @@ struct Index {
   @State private checking: boolean = false;
   @State private previewing: boolean = false;
   @State private desktopFrame?: image.PixelMap = undefined;
-  @State private fitDesktop: boolean = false;
   @StorageProp('keyboardCutoutInsetPx') private keyboardCutoutInsetPx: number = 0;
   private profile?: DiagnosticProfile;
 
@@ -174,7 +173,7 @@ struct Index {
           }.width('90%').constraintSize({ maxWidth: 360 }).padding(12).borderRadius(12).backgroundColor('#181B21')
         } else if (this.desktopFrame) {
           Image(this.desktopFrame).width('100%').height('100%')
-            .objectFit(this.fitDesktop ? ImageFit.Contain : ImageFit.Cover)
+            .objectFit(ImageFit.Contain)
         } else {
           Text(this.status).fontSize(14).fontColor('#AAB2C0')
         }
@@ -193,17 +192,6 @@ struct Index {
               .onClick(() => this.cycleLayout())
           }
           Blank()
-          if (this.choosingLayout && this.previewing) {
-            Button({ type: ButtonType.Normal }) {
-              InputGlyph({ kind: InputGlyphKind.Fit })
-            }.width(38).height(32).padding(0).borderRadius(7)
-              .backgroundColor(this.fitDesktop ? '#6F5199' : '#28353D')
-              .accessibilityText(this.fitDesktop ? '铺满上屏' : '显示完整桌面')
-              .onClick(() => {
-                this.fitDesktop = !this.fitDesktop;
-                this.choosingLayout = false;
-              })
-          }
           Button({ type: ButtonType.Normal }) {
             InputGlyph({ kind: this.choosingLayout ? InputGlyphKind.Close : InputGlyphKind.More })
           }.width(38).height(32).padding(0).borderRadius(7).backgroundColor('#28353D')

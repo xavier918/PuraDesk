@@ -7,10 +7,11 @@ import UniformTypeIdentifiers
 enum DesktopPreview {
     enum Failure: Error { case permissionRequired, displayUnavailable, jpegEncodingFailed }
 
-    static func publish(to destination: URL) async throws {
+    static func publish(to destination: URL, displayID: UInt32? = nil) async throws {
         guard CGPreflightScreenCaptureAccess() else { throw Failure.permissionRequired }
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
-        guard let display = content.displays.first(where: { $0.displayID == CGMainDisplayID() }) else {
+        let sourceID = displayID ?? CGMainDisplayID()
+        guard let display = content.displays.first(where: { $0.displayID == sourceID }) else {
             throw Failure.displayUnavailable
         }
         let configuration = SCStreamConfiguration()

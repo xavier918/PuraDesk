@@ -5,9 +5,19 @@ import PuraDeskProtocol
 @main
 enum PuraDeskHostMain {
     static func main() async throws {
-        if CommandLine.arguments.count == 3, CommandLine.arguments[1] == "--capture-jpeg" {
+        let arguments = Array(CommandLine.arguments.dropFirst())
+        if arguments == ["--list-displays"] {
+            for display in try await ScreenCaptureProbe.displays() { print(display) }
+            return
+        }
+        if arguments.first == "--capture-jpeg" {
+            guard arguments.count == 2 || (arguments.count == 3 && UInt32(arguments[2]) != nil) else {
+                FileHandle.standardError.write(Data("Usage: puradesk-host --capture-jpeg <path> [displayID]\n".utf8))
+                Foundation.exit(EXIT_FAILURE)
+            }
             do {
-                try await DesktopPreview.publish(to: URL(fileURLWithPath: CommandLine.arguments[2]))
+                let displayID = arguments.count == 3 ? UInt32(arguments[2]) : nil
+                try await DesktopPreview.publish(to: URL(fileURLWithPath: arguments[1]), displayID: displayID)
                 return
             } catch {
                 FileHandle.standardError.write(Data("capture-jpeg failed: \(error)\n".utf8))

@@ -25,6 +25,12 @@ profile privately in the HarmonyOS client's connection panel, then choose
 out of Git and stop the terminal process to end screen sharing. This
 preview delivers JPEG frames only and does not accept remote input.
 
+To share another display already present in macOS, list capture sources with
+`swift run --package-path macos/PuraDeskHost puradesk-host --list-displays`
+and append `--display-id=N` to the preview command. Choose a display whose
+aspect ratio matches the upper pane to fill it while preserving the complete
+desktop. PuraDesk does not create macOS display modes.
+
 - `macos/PuraDeskHost`: protocol library and Mac host capability/security baseline
 - `harmony`: ArkTS/ArkUI native client scaffold
 - `protocol`: language-neutral wire schema

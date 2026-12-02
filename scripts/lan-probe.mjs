@@ -9,15 +9,20 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const preview = process.argv.includes('--preview');
-const [host, portText = '7443'] = process.argv.slice(2).filter((arg) => arg !== '--preview');
+const displayOption = process.argv.slice(2).find((arg) => arg.startsWith('--display-id='));
+const displayID = displayOption?.slice('--display-id='.length);
+const positional = process.argv.slice(2).filter((arg) => arg !== '--preview' && arg !== displayOption);
+const [host, portText = '7443'] = positional;
 const port = Number(portText);
 const shared = host && (
   host.startsWith('10.') || host.startsWith('192.168.') ||
   /^172\.(1[6-9]|2[0-9]|3[01])\./.test(host)
 );
 const isLocal = Object.values(networkInterfaces()).flat().some((entry) => entry?.address === host);
-if (!isIPv4(host ?? '') || !shared || !isLocal || !Number.isInteger(port) || port < 1024 || port > 65535) {
-  console.error('Usage: node scripts/lan-probe.mjs <this-Mac-private-IPv4> [port] [--preview]');
+if (!isIPv4(host ?? '') || !shared || !isLocal || !Number.isInteger(port) || port < 1024 || port > 65535 ||
+    positional.length > 2 || (displayID !== undefined && (!preview || !/^\d{1,10}$/.test(displayID) ||
+      Number(displayID) < 1 || Number(displayID) > 0xffffffff))) {
+  console.error('Usage: node scripts/lan-probe.mjs <this-Mac-private-IPv4> [port] [--preview [--display-id=N]]');
   process.exit(1);
 }
 
@@ -89,7 +94,9 @@ server.listen(port, host, () => {
   console.log(`Import on the phone: ${join(workspace, 'puradesk-probe.json')}`);
   console.log('This file grants diagnostic access for this run. Transfer it privately and remove the copy after testing.');
   if (previewHost) {
-    capture = spawn(previewHost, ['--capture-jpeg', framePath], { stdio: ['ignore', 'ignore', 'inherit'] });
+    const captureArgs = ['--capture-jpeg', framePath];
+    if (displayID !== undefined) captureArgs.push(displayID);
+    capture = spawn(previewHost, captureArgs, { stdio: ['ignore', 'ignore', 'inherit'] });
     capture.once('error', (error) => { capture = undefined; console.error(error.message); });
     capture.once('exit', () => { capture = undefined; });
     console.log('Desktop preview enabled for this paired client. Stop this process to turn off sharing.');
