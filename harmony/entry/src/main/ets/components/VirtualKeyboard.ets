@@ -1,27 +1,151 @@
+interface Keycap {
+  label: string;
+  units: number;
+  legend: string;
+  title?: string;
+}
+
+function keys(labels: string[]): Keycap[] {
+  return labels.map((label: string): Keycap => ({ label, units: 4, legend: '' }));
+}
+
+function key(label: string, units: number = 4, legend: string = '', title?: string): Keycap {
+  return { label, units, legend, title };
+}
+
+const TYPING_ROWS: Keycap[][] = [
+  [key('\x60', 4, '~'), key('1', 4, '!'), key('2', 4, '@'), key('3', 4, '#'), key('4', 4, '$'),
+    key('5', 4, '%'), key('6', 4, '^'), key('7', 4, '&'), key('8', 4, '*'), key('9', 4, '('),
+    key('0', 4, ')'), key('-', 4, '_'), key('=', 4, '+'), key('⌫', 7, '', 'delete')],
+  [key('⇥', 6, '', 'tab'), ...keys(['Q', 'W', 'E', 'R', 'T', 'Y', 'U', 'I', 'O', 'P']),
+    key('[', 4, '{'), key(']', 4, '}'), key('\\', 5, '|')],
+  [key('⇪', 7, '', 'caps lock'), ...keys(['A', 'S', 'D', 'F', 'G', 'H', 'J', 'K', 'L']),
+    key(';', 4, ':'), key("'", 4, '"'), key('↩', 8, '', 'return')],
+  [key('⇧', 9, '', 'shift'), ...keys(['Z', 'X', 'C', 'V', 'B', 'N', 'M']),
+    key(',', 4, '<'), key('.', 4, '>'), key('/', 4, '?'), key('⇧', 10, '', 'shift')]
+];
+
+const FUNCTION_ROW: Keycap[] = keys(['Esc', 'F1', 'F2', 'F3', 'F4', 'F5', 'F6',
+  'F7', 'F8', 'F9', 'F10', 'F11', 'F12']);
+const MODIFIER_ROW: Keycap[] = [
+  key('fn'), key('⌃', 4, '', 'control'), key('⌥', 4, '', 'option'), key('⌘', 5, '', 'command'),
+  key('Space', 21), key('⌘', 5, '', 'command'), key('⌥', 4, '', 'option')
+];
+const MODIFIERS: string[] = ['fn', '⌃', '⌥', '⌘', '⇧'];
+
 @Component
 export struct VirtualKeyboard {
   onKey: (key: string, modifiers: string) => void = () => {};
-  @State private modifiers: string = '';
+  @State private armed: string = '';
+  @State private locked: string = '';
+  @State private capsLock: boolean = false;
+  private lastModifierAt: number = 0;
+  private lastModifier: string = '';
+
+  private emit(label: string): void {
+    const modifiers = MODIFIERS.filter((keyLabel: string) =>
+      this.armed.includes(keyLabel) || this.locked.includes(keyLabel)).join('');
+    this.armed = '';
+    this.lastModifier = '';
+    this.onKey(label, modifiers);
+  }
+
+  private press(cap: Keycap): void {
+    const label = cap.label;
+    if (label === '⇪') {
+      this.capsLock = !this.capsLock;
+      this.onKey('Caps', '');
+      return;
+    }
+    if (!MODIFIERS.includes(label)) {
+      this.emit(label === '⇥' ? 'Tab' : (label === '↩' ? 'Enter' : label));
+      return;
+    }
+    const now = Date.now();
+    if (this.locked.includes(label)) {
+      this.locked = this.locked.replace(label, '');
+    } else if (this.armed.includes(label)) {
+      this.armed = this.armed.replace(label, '');
+      if (this.lastModifier === label && now - this.lastModifierAt <= 350) {
+        this.locked += label;
+      }
+    } else {
+      this.armed += label;
+    }
+    this.lastModifier = label;
+    this.lastModifierAt = now;
+  }
+
+  private keyColor(label: string, base: string): string {
+    if (this.locked.includes(label) || (label === '⇪' && this.capsLock)) { return '#406A67'; }
+    if (this.armed.includes(label)) { return '#315850'; }
+    return base;
+  }
+
+  @Builder
+  keycap(cap: Keycap, fontSize: number, background: string, fill: boolean = true) {
+    Button({ type: ButtonType.Normal }) {
+      Column({ space: 0 }) {
+        if (cap.legend.length > 0) {
+          Text(cap.legend).fontSize(8).fontColor('#9BABB8')
+        }
+        Text(cap.label === 'Space' ? '␣' : cap.label)
+          .fontSize(fontSize)
+          .fontColor('#E5EDF2')
+          .maxLines(1)
+        if (cap.title) {
+          Text(cap.title).fontSize(7).fontColor('#AFBAC3').maxLines(1)
+        }
+      }
+    }
+    .height(fill ? '100%' : '50%')
+    .padding(0)
+    .borderRadius(4)
+    .backgroundColor(this.keyColor(cap.label, background))
+    .layoutWeight(cap.units)
+    .accessibilityText(cap.title ?? cap.label)
+    .onClick(() => this.press(cap))
+  }
+
+  @Builder
+  keyRow(row: Keycap[], fontSize: number, background: string) {
+    Row({ space: 3 }) {
+      ForEach(row, (cap: Keycap) => {
+        this.keycap(cap, fontSize, background)
+      }, (_cap: Keycap, index: number) => index.toString())
+    }.width('100%').height('100%')
+  }
+
+  @Builder
+  verticalArrows() {
+    Column({ space: 2 }) {
+      ForEach(['↑', '↓'], (label: string) => {
+        Button(label, { type: ButtonType.Normal })
+          .fontSize(11).fontColor('#E5EDF2').padding(0)
+          .width('100%').layoutWeight(1).borderRadius(4).backgroundColor('#35444D')
+          .onClick(() => this.emit(label))
+      })
+    }.height('100%').layoutWeight(4)
+  }
 
   build() {
     Column({ space: 3 }) {
-      ForEach([
-        ['Esc','F1','F2','F3','F4','F5','F6','F7','F8','F9','F10','F11','F12'],
-        ['`','1','2','3','4','5','6','7','8','9','0','-','=','⌫'],
-        ['Tab','Q','W','E','R','T','Y','U','I','O','P','[',']','\\'],
-        ['Caps','A','S','D','F','G','H','J','K','L',';', "'",'Enter'],
-        ['⇧','Z','X','C','V','B','N','M',',','.','/','⇧'],
-        ['fn','⌃','⌥','⌘','Space','⌘','⌥','←','↑','↓','→']
-      ], (row: string[]) => {
-        Row({ space: 2 }) {
-          ForEach(row, (key: string) => {
-            Button(key).fontSize(10).height('100%').padding(0).borderRadius(5)
-              .backgroundColor('#303742').layoutWeight(key === 'Space' ? 5 : 1)
-              .onClick(() => this.onKey(key, this.modifiers))
-          }, (_key: string, index: number) => index.toString())
-        }.width('100%').layoutWeight(1)
-      })
+      Column() {
+        this.keyRow(FUNCTION_ROW, 9, '#26363E')
+      }.width('100%').layoutWeight(3)
+      ForEach(TYPING_ROWS, (row: Keycap[]) => {
+        Column() {
+          this.keyRow(row, 11, '#2D3A43')
+        }.width('100%').layoutWeight(4)
+      }, (_row: Keycap[], index: number) => index.toString())
+      Row({ space: 3 }) {
+        ForEach(MODIFIER_ROW, (cap: Keycap) => {
+          this.keycap(cap, 11, '#35444D')
+        }, (_cap: Keycap, index: number) => index.toString())
+        this.keycap(key('←'), 11, '#35444D', false)
+        this.verticalArrows()
+        this.keycap(key('→'), 11, '#35444D', false)
+      }.width('100%').layoutWeight(4).alignItems(VerticalAlign.Bottom)
     }.width('100%')
   }
 }
-

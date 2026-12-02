@@ -1,5 +1,9 @@
+import { common } from '@kit.AbilityKit';
+import { BusinessError } from '@kit.BasicServicesKit';
+import { image } from '@kit.ImageKit';
 import { Trackpad } from '../components/Trackpad';
 import { VirtualKeyboard } from '../components/VirtualKeyboard';
+import { DiagnosticProfile, diagnosticFailure, LanDiagnostic } from '../services/LanDiagnostic';
 
 enum InputLayout { Combined, Keyboard, Trackpad }
 
@@ -11,6 +15,97 @@ struct Index {
   @State private status: string = '未连接';
   @State private inputLayout: InputLayout = InputLayout.Combined;
   @State private choosingLayout: boolean = false;
+  @State private showingConnection: boolean = false;
+  @State private hasProfile: boolean = false;
+  @State private checking: boolean = false;
+  @State private previewing: boolean = false;
+  @State private desktopFrame?: image.PixelMap = undefined;
+  private profile?: DiagnosticProfile;
+
+  private diagnostic(): LanDiagnostic {
+    return new LanDiagnostic(this.getUIContext().getHostContext() as common.UIAbilityContext);
+  }
+
+  private setProfile(profile: DiagnosticProfile): void {
+    this.profile = profile;
+    this.hasProfile = true;
+    this.host = profile.host;
+    this.port = profile.port.toString();
+    this.status = '已导入诊断配置';
+  }
+
+  private toggleConnection(): void {
+    this.showingConnection = !this.showingConnection;
+    if (!this.showingConnection || this.checking) { return; }
+    try {
+      const profile = this.diagnostic().takeStagedProfile();
+      if (profile) { this.setProfile(profile); }
+    } catch {
+      this.status = '无法读取 USB 导入的诊断配置';
+    }
+  }
+
+  private async importProfile(): Promise<void> {
+    this.checking = true;
+    try {
+      const profile = await this.diagnostic().selectProfile();
+      if (profile) {
+        this.setProfile(profile);
+      }
+    } catch {
+      this.status = '无法读取诊断配置';
+    } finally {
+      this.checking = false;
+    }
+  }
+
+  private async checkConnection(): Promise<void> {
+    const profile = this.profile;
+    if (!profile || this.checking) { return; }
+    this.checking = true;
+    this.status = '正在验证连接…';
+    try {
+      const duration = await this.diagnostic().check({ host: this.host.trim(), port: Number(this.port) }, profile);
+      this.status = `加密诊断通过 · ${duration} ms`;
+    } catch (error) {
+      this.status = diagnosticFailure(error as BusinessError);
+    } finally {
+      this.checking = false;
+    }
+  }
+
+  private async startPreview(): Promise<void> {
+    const profile = this.profile;
+    if (!profile || this.checking) { return; }
+    this.checking = true;
+    this.previewing = true;
+    this.showingConnection = false;
+    this.status = '正在获取桌面画面…';
+    try {
+      await this.diagnostic().preview({ host: this.host.trim(), port: Number(this.port) }, profile,
+        () => this.previewing, (frame) => { this.desktopFrame = frame; });
+    } catch (error) {
+      if (this.previewing) {
+        const failure = error as BusinessError;
+        this.status = failure.message === 'preview-unavailable' ? 'Mac 尚未提供画面，请检查录屏权限' :
+          diagnosticFailure(failure);
+      }
+    } finally {
+      this.previewing = false;
+      this.checking = false;
+      this.desktopFrame = undefined;
+    }
+  }
+
+  private stopPreview(): void {
+    this.previewing = false;
+    this.desktopFrame = undefined;
+    this.status = '已停止预览';
+  }
+
+  onPageHide(): void {
+    if (this.previewing) { this.stopPreview(); }
+  }
 
   private layoutTitle(): string {
     if (this.inputLayout === InputLayout.Keyboard) { return '仅键盘'; }
@@ -37,22 +132,35 @@ struct Index {
       .fontSize(12)
       .layoutWeight(1)
       .backgroundColor(this.inputLayout === layout ? '#126B67' : '#303742')
+      .height(30)
       .onClick(() => this.selectLayout(layout))
   }
 
   build() {
     Column() {
       Stack() {
-        Column({ space: 10 }) {
-          Text('PuraDesk').fontSize(30).fontWeight(FontWeight.Bold).fontColor(Color.White)
-          Text(this.status).fontColor('#AAB2C0')
-          Row({ space: 8 }) {
-            TextInput({ placeholder: 'Mac IP 或域名', text: this.host }).onChange((v) => this.host = v).layoutWeight(1)
-            TextInput({ text: this.port }).type(InputType.Number).onChange((v) => this.port = v).width(90)
-            Button('连接').onClick(() => this.status = '等待安全传输层实现')
-          }.padding({ left: 16, right: 16 })
+        if (this.showingConnection) {
+          Column({ space: 8 }) {
+            Text('局域网诊断').fontSize(18).fontColor(Color.White)
+            Row({ space: 6 }) {
+              TextInput({ placeholder: 'Mac IP 或域名', text: this.host })
+                .layoutWeight(1).onChange((value) => this.host = value)
+              TextInput({ placeholder: '端口', text: this.port })
+                .width(76).type(InputType.Number).onChange((value) => this.port = value)
+            }.width('100%')
+            Row({ space: 6 }) {
+              Button('导入配置').enabled(!this.checking).onClick(() => this.importProfile())
+              Button('测试连接').enabled(this.hasProfile && !this.checking).onClick(() => this.checkConnection())
+              Button('显示桌面').enabled(this.hasProfile && !this.checking).onClick(() => this.startPreview())
+            }
+            Text(this.status).fontSize(12).fontColor('#AAB2C0')
+          }.width('90%').constraintSize({ maxWidth: 360 }).padding(12).borderRadius(12).backgroundColor('#181B21')
+        } else if (this.desktopFrame) {
+          Image(this.desktopFrame).width('100%').height('100%').objectFit(ImageFit.Contain)
+        } else {
+          Text(this.status).fontSize(14).fontColor('#AAB2C0')
         }
-      }.height('50%').width('100%').backgroundColor('#111318')
+      }.layoutWeight(1).width('100%').backgroundColor('#090B0E')
       Column({ space: 6 }) {
         Row({ space: 6 }) {
           if (this.choosingLayout) {
@@ -61,21 +169,35 @@ struct Index {
             this.layoutOption('仅触控板', InputLayout.Trackpad)
           } else {
             Button(this.layoutTitle()).fontSize(13)
+              .height(30).backgroundColor('#29474A').fontColor('#D0E9E5')
               .accessibilityText('当前布局：' + this.layoutTitle() + '，点击切换')
               .onClick(() => this.cycleLayout())
             Blank()
           }
           Button(this.choosingLayout ? '关闭' : '布局').fontSize(13)
+            .height(30).backgroundColor('#28353D')
             .onClick(() => this.choosingLayout = !this.choosingLayout)
+          if (!this.choosingLayout) {
+            Button(this.previewing ? '停止预览' : (this.showingConnection ? '收起' : '连接')).fontSize(13)
+              .height(30).backgroundColor('#28353D')
+              .onClick(() => this.previewing ? this.stopPreview() : this.toggleConnection())
+          }
         }.width('100%').height(36)
         if (this.inputLayout !== InputLayout.Trackpad) {
           VirtualKeyboard({ onKey: (_key, _modifiers) => {} })
-            .layoutWeight(this.inputLayout === InputLayout.Combined ? 3 : 1)
+            .layoutWeight(this.inputLayout === InputLayout.Combined ? 2 : 1)
         }
         if (this.inputLayout !== InputLayout.Keyboard) {
-          Trackpad({ onMove: (_dx, _dy) => {}, onTap: (_button) => {} })
+          Trackpad({
+            compact: this.inputLayout === InputLayout.Combined,
+            onMove: (_dx, _dy) => {},
+            onTap: (_button) => {}
+          })
         }
-      }.height('50%').width('100%').padding(8).backgroundColor('#181B21')
+      }.layoutWeight(1).width('100%')
+        .padding({ top: 6, left: 6, right: 6,
+          bottom: this.inputLayout === InputLayout.Keyboard ? this.getUIContext().px2vp(12) : 16 })
+        .backgroundColor('#181B21')
     }.width('100%').height('100%')
   }
 }

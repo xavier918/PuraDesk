@@ -16,6 +16,15 @@ Open `harmony/` in a current DevEco Studio matching the configured HarmonyOS SDK
 
 ## Structure
 
+For the development-only desktop preview, build the Swift host with
+`swift build --package-path macos/PuraDeskHost`, then run
+`node scripts/lan-probe.mjs <Mac-private-IPv4> --preview` on the Mac.
+Keep the Mac and phone on the same Wi-Fi. Import the printed diagnostic
+profile privately in the HarmonyOS client's connection panel, then choose
+**显示桌面**. The profile contains a short-lived client private key. Keep it
+out of Git and stop the terminal process to end screen sharing. This
+preview delivers JPEG frames only and does not accept remote input.
+
 - `macos/PuraDeskHost`: protocol library and Mac host capability/security baseline
 - `harmony`: ArkTS/ArkUI native client scaffold
 - `protocol`: language-neutral wire schema

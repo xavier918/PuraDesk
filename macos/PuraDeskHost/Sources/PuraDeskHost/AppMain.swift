@@ -5,6 +5,16 @@ import PuraDeskProtocol
 @main
 enum PuraDeskHostMain {
     static func main() async throws {
+        if CommandLine.arguments.count == 3, CommandLine.arguments[1] == "--capture-jpeg" {
+            do {
+                try await DesktopPreview.publish(to: URL(fileURLWithPath: CommandLine.arguments[2]))
+                return
+            } catch {
+                FileHandle.standardError.write(Data("capture-jpeg failed: \(error)\n".utf8))
+                Foundation.exit(EXIT_FAILURE)
+            }
+        }
+
         if CommandLine.arguments.contains("--capture-test") {
             do {
                 let count = try await ScreenCaptureProbe.countFrames()

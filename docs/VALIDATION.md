@@ -1,6 +1,6 @@
 # Validation ledger
 
-Updated 2026-12-01 (Asia/Shanghai).
+Updated 2026-12-02 (Asia/Shanghai).
 
 | Capability | Status | Evidence / next action |
 |---|---|---|
@@ -9,8 +9,13 @@ Updated 2026-12-01 (Asia/Shanghai).
 | ScreenCaptureKit enumeration | COMPILED | Runtime still requires Screen Recording permission |
 | ScreenCaptureKit desktop frames | Runtime verified on Mac | `swift run --package-path macos/PuraDeskHost puradesk-host --capture-test` observed 86 complete frames in a 3-second sample on the development Mac |
 | CGEvent input adapter | COMPILED | Runtime still requires Accessibility permission |
-| Harmony project | SDK_VERIFY | DevEco/Harmony SDK not installed in this workspace |
-| Three input layouts | SDK_VERIFY | ArkUI preview adds cycle and direct selection with a fixed upper pane. On device, verify key and trackpad sizes in each mode and reachability of the layout controls. |
+| Harmony project | COMPILED | DevEco 26.0.1 compiled and signed the HAP. |
+| Three input layouts | DEVICE_VERIFIED | User confirmed layout switching on Pura X Max with the initial HAP. |
+| Immersive window and connection panel | COMPILED; partial DEVICE_VERIFIED | The user's half-fold photo shows the status and navigation bars hidden and the fixed split near the hinge. Connection panel keyboard inset and rotation still need testing. SDK warns that hiding system bars is unavailable on 2-in-1. |
+| Keyboard and trackpad proportions | DEVICE_VERIFY | Check wider special keys, two-line legends, the inverted-T arrow cluster, and the centered trackpad in half-fold mode. |
+| LAN connectivity diagnostic | DEVICE_VERIFIED | On 2026-12-02 the user reported an authenticated HTTPS probe from Pura X Max to the Mac on Wi-Fi (716 ms total request time). The Mac independently rejected requests without the issued client certificate. This probe does not measure video or input latency. |
+| JPEG desktop preview | COMPILED; DEVICE_VERIFY | Mac capture and authenticated frame fetch returned a 1280×800 JPEG; the same endpoint rejected an unauthenticated request. Signed HAP and new preview credentials were installed via USB. Device launch was blocked by lock screen (10106102); verify first frame, refresh and Stop Preview in half-fold mode. |
+| ANSI keyboard proportions | COMPILED; DEVICE_VERIFY | Classic row weights, Mac-style special-key labels, inverted-T arrows and modifier highlighting. Verify the 12 physical-pixel bottom inset in keyboard-only mode and the 1.65:1 trackpad in both trackpad layouts. |
 | Pura X Max half-fold detection | DEVICE_VERIFY | Verify posture callbacks, angle range, transitions and lifecycle |
 | Pura X Max crease coordinate | DEVICE_VERIFY | Compare API/window area with physical crease in all rotations |
 | HUKS persistent identity | SDK_VERIFY + DEVICE_VERIFY | Implement after selecting available SDK API level |
