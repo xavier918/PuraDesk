@@ -26,6 +26,7 @@ struct Index {
   @State private checking: boolean = false;
   @State private previewing: boolean = false;
   @State private desktopFrame?: image.PixelMap = undefined;
+  private retiredFrames: image.PixelMap[] = [];
   @State private applicationShortcuts?: ApplicationShortcuts = undefined;
   @State private showingShortcuts: boolean = false;
   @State private fullscreenDesktop: boolean = false;
@@ -125,7 +126,7 @@ struct Index {
       await this.diagnostic().preview({ host: this.host.trim(), port: Number(this.port) }, profile,
         () => this.previewing, () => ({ width: this.viewportWidth, height: this.viewportHeight }),
         (pending) => { if (pending) { this.beginDisplayTransition(); } else { this.finishDisplayTransition(); } }, (frame, applicationId, sourceMode) => {
-          this.desktopFrame = frame;
+          this.presentFrame(frame);
           this.sourceMode = sourceMode;
           if (this.showDisplayInfo) {
             const size = frame.getImageInfoSync().size;
@@ -151,7 +152,7 @@ struct Index {
           waiting: (reason: string) => {
             this.status = reason;
             if (reason === 'Mac 暂未共享屏幕') {
-              this.desktopFrame = undefined;
+              this.clearFrame();
               this.cancelDisplayTransition();
             }
           }
@@ -175,7 +176,7 @@ struct Index {
     } finally {
       this.previewing = false;
       this.checking = false;
-      this.desktopFrame = undefined;
+      this.clearFrame();
       this.foregroundApplicationId = '';
       this.applicationShortcuts = undefined;
       this.showingShortcuts = false;
@@ -194,10 +195,29 @@ struct Index {
     }
   }
 
+  private presentFrame(frame: image.PixelMap): void {
+    const previous = this.desktopFrame;
+    this.desktopFrame = frame;
+    if (previous) { this.retiredFrames.push(previous); }
+    if (this.retiredFrames.length > 3) { this.retiredFrames.shift()?.release().catch(() => {}); }
+  }
+
+  private clearFrame(): void {
+    if (this.desktopFrame) { this.retiredFrames.push(this.desktopFrame); }
+    this.desktopFrame = undefined;
+    const pending = this.retiredFrames;
+    this.retiredFrames = [];
+    if (pending.length > 0) {
+      setTimeout(() => {
+        pending.forEach((frame: image.PixelMap) => { frame.release().catch(() => {}); });
+      }, 180);
+    }
+  }
+
   private stopPreview(): void {
     this.input.disconnect();
     this.previewing = false;
-    this.desktopFrame = undefined;
+    this.clearFrame();
     this.showingShortcuts = false;
     this.cancelDisplayTransition();
     this.status = '已停止预览';
@@ -316,8 +336,10 @@ struct Index {
   desktopSurface() {
     Stack({ alignContent: Alignment.Center }) {
       if (this.desktopFrame) {
-        Image(this.desktopFrame).width('100%').height('100%').objectFit(ImageFit.Cover)
-          .blur(36).scale({ x: 1.12, y: 1.12 }).opacity(this.raisedDisplay ? 0.33 : 0)
+        if (this.adjustingDisplay || this.raisedDisplay) {
+          Image(this.desktopFrame).width('100%').height('100%').objectFit(ImageFit.Cover)
+            .blur(36).scale({ x: 1.12, y: 1.12 }).opacity(this.raisedDisplay ? 0.33 : 0)
+        }
         Stack() {
           Stack() {
             Image(this.desktopFrame).width('100%').height('100%').objectFit(ImageFit.Contain)

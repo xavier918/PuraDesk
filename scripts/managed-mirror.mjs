@@ -1,9 +1,10 @@
 import { execFile, spawn } from 'node:child_process';
 import { createHash, randomUUID, X509Certificate } from 'node:crypto';
-import { mkdirSync, readFileSync, rmSync, writeFileSync, renameSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync, statSync, writeFileSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { adaptiveMirror } from './adaptive-mirror.mjs';
+import { persistentInput } from './input-worker.mjs';
 
 const run = promisify(execFile);
 const deviceID = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
@@ -17,6 +18,7 @@ export function managedMirror({ workspace, runtime, executable, host, port, ca, 
   const selections = new Map();
   const captures = new Map();
   const seenFrames = new Map();
+  const input = persistentInput(executable);
   const lastInput = new Map();
   let inputBusy = false;
   let generation = 0;
@@ -173,15 +175,12 @@ export function managedMirror({ workspace, runtime, executable, host, port, ca, 
       response.writeHead(409).end(); return;
     }
     const now = Date.now();
-    if (inputBusy || now - (lastInput.get(device.id) ?? 0) < 25) { response.writeHead(429).end(); return; }
+    const motionOnly = payload.events.every((event) => event?.kind === 'move' || event?.kind === 'scroll');
+    if (inputBusy || (motionOnly && now - (lastInput.get(device.id) ?? 0) < 12)) { response.writeHead(429).end(); return; }
     lastInput.set(device.id, now);
     inputBusy = true;
     try {
-      await run(executable, ['--input-batch', String(selected.id), selected.identity, JSON.stringify(payload.events)],
-        { timeout: 900, maxBuffer: 1024 });
-      response.writeHead(204).end();
-    } catch (error) {
-      const status = { 2: 412, 3: 400, 4: 409, 5: 422 }[error.code] ?? 503;
+      const status = await input.send(device.id, selected.id, selected.identity, payload.events);
       response.writeHead(status).end();
     } finally { inputBusy = false; }
   }
@@ -239,18 +238,29 @@ export function managedMirror({ workspace, runtime, executable, host, port, ca, 
       const managed = settings.adaptive === false ? undefined : adaptive?.frame(selected, device.id);
       const capture = managed ?? captureFor(selected);
       try {
-        const frame = readFileSync(capture.file);
+        const metadata = statSync(capture.file, { bigint: true });
+        const etag = `"${capture.token}:${metadata.ino}:${metadata.mtimeNs}"`;
         let app = '';
         try { app = readFileSync(`${capture.file}.app-id`, 'utf8').trim(); } catch { /* Frame may precede app context. */ }
-        if (device.control === true) seenFrames.set(device.id, { token: capture.token, at: Date.now() });
-        response.writeHead(200, {
-          'Content-Type': 'image/jpeg', 'Cache-Control': 'no-store', 'Content-Length': frame.length,
+        const unchanged = etag === request.headers['if-none-match'];
+        const frame = unchanged ? undefined : readFileSync(capture.file);
+        if (device.control === true) {
+          seenFrames.set(device.id, { token: capture.token, at: Date.now() });
+          input.prepare();
+        }
+        const headers = {
+          'Cache-Control': 'no-store', ETag: etag,
           'x-puradesk-foreground': /^[A-Za-z0-9.-]{1,160}$/.test(app) ? app : '',
           'x-puradesk-display-id': String(selected.id),
           'x-puradesk-display-mode': managed ? `${managed.mode.width}x${managed.mode.height}` : `${selected.width}x${selected.height}`,
           'x-puradesk-viewport': managed?.viewport ?? '',
           'x-puradesk-control-frame': device.control === true ? capture.token : ''
-        }).end(frame);
+        };
+        if (frame) {
+          response.writeHead(200, { ...headers, 'Content-Type': 'image/jpeg', 'Content-Length': frame.length }).end(frame);
+        } else {
+          response.writeHead(304, headers).end();
+        }
       } catch {
         response.writeHead(503).end();
       }
@@ -274,6 +284,7 @@ export function managedMirror({ workspace, runtime, executable, host, port, ca, 
       if (closed) return;
       closed = true;
       clearInterval(timer);
+      input.close();
       for (const id of captures.keys()) stopCapture(id);
       manager?.kill();
       await adaptive?.close();

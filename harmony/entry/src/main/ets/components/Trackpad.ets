@@ -44,7 +44,6 @@ export struct Trackpad {
           PanGesture({ fingers: 1 }).onActionStart((event) => this.startPan(event))
             .onActionUpdate((event) => this.pan(event, false)),
           TapGesture({ count: 1, fingers: 2 }).onAction(() => this.onTap('right', 1)),
-          TapGesture({ count: 2, fingers: 1 }).onAction(() => this.onTap('left', 2)),
           TapGesture({ count: 1, fingers: 1 }).onAction(() => this.onTap('left', 1))
         ))
     }.width('100%').layoutWeight(this.compact ? 10 : 1)

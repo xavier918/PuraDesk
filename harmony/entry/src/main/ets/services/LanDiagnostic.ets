@@ -99,8 +99,8 @@ export class LanDiagnostic {
           clientCert: options.clientCert,
           usingProxy: false,
           usingCache: false,
-          connectTimeout: 2000,
-          readTimeout: 1500,
+          connectTimeout: 1000,
+          readTimeout: 1000,
           maxLimit: 1024
         };
         input.connect(async (batch) => {
@@ -112,6 +112,7 @@ export class LanDiagnostic {
       options.expectDataType = http.HttpDataType.ARRAY_BUFFER;
       options.maxLimit = 1024 * 1024;
       let requested = '';
+      let frameTag = '';
       let dynamic = !initial || initial.adaptive === true;
       let confirmedViewport = '';
       let retries = 0;
@@ -174,11 +175,15 @@ export class LanDiagnostic {
             requested = geometry;
             retries = 0;
           }
+          const pollingStarted = Date.now();
+          if (frameTag) { options.header = { 'If-None-Match': frameTag }; }
           const response = await this.request(address + '/v1/video/frame.jpg', options);
+          options.header = undefined;
           if (!active()) { break; }
           if (response.responseCode === 403) { throw new Error('sharing-revoked'); }
           if (initial && response.responseCode === 409) {
             input.confirmFrame(0, '');
+            frameTag = '';
             selection.waiting('Mac 暂未共享屏幕');
             await new Promise<void>((resolve) => { setTimeout(resolve, 450); });
             continue;
@@ -186,6 +191,7 @@ export class LanDiagnostic {
           if (response.responseCode === 503 && (initial || (dynamic && requested)) && retries < 14) {
             if (initial) { selection.waiting('正在获取共享屏幕…'); }
             input.confirmFrame(0, '');
+            frameTag = '';
             retries += 1;
             await new Promise<void>((resolve) => { setTimeout(resolve, 350); });
             continue;
@@ -193,47 +199,51 @@ export class LanDiagnostic {
           if (response.responseCode === 503 || response.responseCode === 404) {
             throw new Error('preview-unavailable');
           }
-          if (response.responseCode !== 200 || !(response.result instanceof ArrayBuffer)) {
+          if (response.responseCode !== 304 && (response.responseCode !== 200 || !(response.result instanceof ArrayBuffer))) {
             throw new Error('Invalid desktop response');
           }
-          const source = image.createImageSource(response.result);
-          try {
-            const frame = await source.createPixelMap();
-            if (active()) {
-              const headers = response.header as Record<string, string>;
-              const name = Object.keys(headers).find((key) => key.toLowerCase() === 'x-puradesk-foreground');
-              const id = name ? headers[name] : '';
-              const modeHeader = Object.keys(headers).find((key) => key.toLowerCase() === 'x-puradesk-display-mode');
-              const mode = modeHeader ? headers[modeHeader] : '';
-              const displayHeader = Object.keys(headers).find((key) => key.toLowerCase() === 'x-puradesk-display-id');
-              const current = displayHeader ? Number(headers[displayHeader]) : 0;
-              const viewportHeader = Object.keys(headers).find((key) => key.toLowerCase() === 'x-puradesk-viewport');
-              const receivedViewport = viewportHeader ? headers[viewportHeader] : '';
-              const latest = viewport();
-              if (initial && confirmedViewport && !receivedViewport) {
-                requested = '';
-                confirmedViewport = '';
-                await frame.release();
-              } else if (initial && (selection.requested() !== attemptedDisplay || (confirmedViewport &&
-                receivedViewport !== confirmedViewport))) {
-                await frame.release();
-              } else if (!dynamic || !requested || geometry === latest.width + 'x' + latest.height) {
-                if (initial && current > 0 && current !== selected) { refreshDisplaysAt = 0; }
-                retries = 0;
-                const frameHeader = Object.keys(headers).find((key) => key.toLowerCase() === 'x-puradesk-control-frame');
-                input.confirmFrame(current, frameHeader ? headers[frameHeader] : '');
-                show(frame, /^[A-Za-z0-9.-]{1,160}$/.test(id) ? id : '', /^\d+x\d+$/.test(mode) ? mode : '');
-                resizing(false);
+          const headers = response.header as Record<string, string>;
+          const current = Number(this.header(headers, 'x-puradesk-display-id'));
+          const receivedViewport = this.header(headers, 'x-puradesk-viewport');
+          const latest = viewport();
+          if (initial && confirmedViewport && !receivedViewport) {
+            requested = '';
+            confirmedViewport = '';
+            frameTag = '';
+            continue;
+          }
+          if (initial && (selection.requested() !== attemptedDisplay ||
+            (confirmedViewport && receivedViewport !== confirmedViewport))) {
+            continue;
+          }
+          if (dynamic && requested && geometry !== latest.width + 'x' + latest.height) { continue; }
+          if (initial && current > 0 && current !== selected) { refreshDisplaysAt = 0; }
+          retries = 0;
+          const token = this.header(headers, 'x-puradesk-control-frame');
+          if (response.responseCode === 304) {
+            input.confirmFrame(current, token);
+          } else if (response.result instanceof ArrayBuffer) {
+            const source = image.createImageSource(response.result);
+            try {
+              const frame = await source.createPixelMap();
+              const settled = viewport();
+              if (active() && (!initial || selection.requested() === attemptedDisplay) &&
+                (!dynamic || !requested || geometry === settled.width + 'x' + settled.height)) {
+                const app = this.header(headers, 'x-puradesk-foreground');
+                const mode = this.header(headers, 'x-puradesk-display-mode');
+                frameTag = this.header(headers, 'etag');
+                input.confirmFrame(current, token);
+                show(frame, /^[A-Za-z0-9.-]{1,160}$/.test(app) ? app : '', /^\d+x\d+$/.test(mode) ? mode : '');
               } else {
                 await frame.release();
+                continue;
               }
-            } else {
-              await frame.release();
+            } finally {
+              await source.release();
             }
-          } finally {
-            await source.release();
           }
-          await new Promise<void>((resolve) => { setTimeout(resolve, 400); });
+          resizing(false);
+          await new Promise<void>((resolve) => { setTimeout(resolve, Math.max(12, 48 - (Date.now() - pollingStarted))); });
         }
       } finally {
         input.disconnect();
@@ -243,6 +253,11 @@ export class LanDiagnostic {
         }
       }
     });
+  }
+
+  private header(headers: Record<string, string>, name: string): string {
+    const key = Object.keys(headers).find((candidate) => candidate.toLowerCase() === name);
+    return key ? headers[key] : '';
   }
 
   private async readDisplays(address: string, options: http.HttpRequestOptions): Promise<SharedDisplays | undefined> {

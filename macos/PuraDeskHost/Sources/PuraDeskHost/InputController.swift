@@ -21,15 +21,29 @@ struct InputAction: Decodable {
     let application: String?
 }
 
-struct InputController {
+struct InputBatch: Decodable {
+    let device: UUID
+    let display: UInt32
+    let identity: String
+    let events: [InputAction]
+}
+
+final class InputController {
+    private var controllingDevice: UUID?
+    private var lastClick: (display: UInt32, time: TimeInterval, location: CGPoint)?
     var hasPermission: Bool { AXIsProcessTrusted() }
 
-    @MainActor func perform(_ actions: [InputAction], on display: UInt32, identity: String) throws {
+    @MainActor func perform(_ actions: [InputAction], on display: UInt32, identity: String, device: UUID? = nil) throws {
         guard hasPermission else { throw InputError.accessibilityPermissionRequired }
         let bounds = try displayBounds(display, identity: identity)
+        if controllingDevice != device {
+            controllingDevice = device
+            lastClick = nil
+        }
         guard (1...12).contains(actions.count), actions.allSatisfy(Self.valid) else { throw InputError.invalidInput }
         let center = CGPoint(x: bounds.midX, y: bounds.midY)
         var pointer = CGEvent(source: nil)?.location ?? center
+        var typingPID: pid_t?
         for action in actions {
             switch action.kind {
             case "move":
@@ -39,15 +53,25 @@ struct InputController {
                 pointer.y = min(max(pointer.y, bounds.minY), bounds.maxY - 1)
                 postMouse(.mouseMoved, at: pointer, button: .left)
             case "click":
+                typingPID = nil
                 let right = action.button == "right"
                 if !bounds.contains(pointer) {
                     pointer = center
                     postMouse(.mouseMoved, at: pointer, button: .left)
                     continue
                 }
-                for index in 1...(action.count ?? 1) {
-                    postMouse(right ? .rightMouseDown : .leftMouseDown, at: pointer, button: right ? .right : .left, clicks: index)
-                    postMouse(right ? .rightMouseUp : .leftMouseUp, at: pointer, button: right ? .right : .left, clicks: index)
+                let now = ProcessInfo.processInfo.systemUptime
+                let doubleClick = !right && lastClick.map { previous in
+                    previous.display == display && now - previous.time <= NSEvent.doubleClickInterval &&
+                        abs(previous.location.x - pointer.x) <= 6 && abs(previous.location.y - pointer.y) <= 6
+                } == true
+                let firstCount = doubleClick ? 2 : 1
+                let count = action.count ?? 1
+                lastClick = !right && !doubleClick && count == 1 ? (display, now, pointer) : nil
+                for index in firstCount..<firstCount + count {
+                    let clickCount = min(index, 2)
+                    postMouse(right ? .rightMouseDown : .leftMouseDown, at: pointer, button: right ? .right : .left, clicks: clickCount)
+                    postMouse(right ? .rightMouseUp : .leftMouseUp, at: pointer, button: right ? .right : .left, clicks: clickCount)
                 }
             case "scroll":
                 if !bounds.contains(pointer) {
@@ -59,11 +83,16 @@ struct InputController {
                 wheel?.location = pointer
                 wheel?.post(tap: .cghidEventTap)
             case "key":
+                let bits = action.modifiers ?? 0
+                // One focus check for a short run of plain typing in the same foreground app.
+                let plain = action.application == nil && (bits & 30) == 0
+                let cached = plain && NSWorkspace.shared.frontmostApplication?.processIdentifier == typingPID ? typingPID : nil
                 guard let code = action.code.flatMap({ Self.codes[$0] }),
-                      let pid = focusedApplication(in: bounds, matching: action.application) else {
+                      let pid = cached ?? focusedApplication(in: bounds, matching: action.application) else {
                     throw InputError.focusOutsideDisplay
                 }
-                let flags = Self.flags(action.modifiers ?? 0)
+                typingPID = plain ? pid : nil
+                let flags = Self.flags(bits)
                 for down in [true, false] {
                     let event = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: down)
                     event?.flags = flags

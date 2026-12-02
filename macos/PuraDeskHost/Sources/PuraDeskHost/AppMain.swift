@@ -28,6 +28,26 @@ enum PuraDeskHostMain {
             for display in try await ScreenCaptureProbe.displays() { print(display) }
             return
         }
+        if arguments == ["--input-worker"] {
+            let input = InputController()
+            let decoder = JSONDecoder()
+            let (lines, continuation) = AsyncStream<String>.makeStream(bufferingPolicy: .bufferingOldest(2))
+            DispatchQueue.global(qos: .userInteractive).async {
+                while let line = readLine() { continuation.yield(line) }
+                continuation.finish()
+            }
+            for await line in lines {
+                let status: Int32
+                do {
+                    let batch = try decoder.decode(InputBatch.self, from: Data(line.utf8))
+                    try input.perform(batch.events, on: batch.display, identity: batch.identity, device: batch.device)
+                    status = 0
+                } catch let failure as InputError { status = failure.rawValue }
+                catch { status = InputError.invalidInput.rawValue }
+                FileHandle.standardOutput.write(Data("\(status)\n".utf8))
+            }
+            return
+        }
         if arguments.count == 4, arguments.first == "--input-batch", let display = UInt32(arguments[1]) {
             do {
                 let actions = try JSONDecoder().decode([InputAction].self, from: Data(arguments[3].utf8))

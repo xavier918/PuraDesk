@@ -63,17 +63,21 @@ export class RemoteInputQueue {
       }
       this.events.push(event);
     }
-    this.schedule();
+    if (!this.busy && (event.kind === 'key' || event.kind === 'click')) {
+      if (this.timer !== -1) { clearTimeout(this.timer); this.timer = -1; }
+      void this.flush();
+    } else { this.schedule(); }
   }
 
   private clamp(delta: number): number { return Math.min(360, Math.max(-360, delta)); }
 
   private schedule(): void {
     if (this.busy || this.timer !== -1 || this.events.length === 0) { return; }
+    const priority = this.events.some((event: RemoteInputEvent) => event.kind === 'key' || event.kind === 'click');
     this.timer = setTimeout(() => {
       this.timer = -1;
       void this.flush();
-    }, 38);
+    }, priority ? 0 : 16);
   }
 
   private async flush(): Promise<void> {

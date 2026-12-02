@@ -23,7 +23,7 @@ app="$package/.build/PuraDesk.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$bin_dir/puradesk-host" "$app/Contents/MacOS/PuraDesk"
 cp "$node_binary" "$app/Contents/Resources/node"
-cp "$repo_dir/scripts/adaptive-mirror.mjs" "$repo_dir/scripts/lan-probe.mjs" "$repo_dir/scripts/managed-mirror.mjs" "$repo_dir/scripts/virtual-display.mjs" "$app/Contents/Resources/"
+cp "$repo_dir/scripts/input-worker.mjs" "$repo_dir/scripts/adaptive-mirror.mjs" "$repo_dir/scripts/lan-probe.mjs" "$repo_dir/scripts/managed-mirror.mjs" "$repo_dir/scripts/virtual-display.mjs" "$app/Contents/Resources/"
 printf '%s' "$provider" > "$app/Contents/Resources/display-provider.txt"
 cat > "$app/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
