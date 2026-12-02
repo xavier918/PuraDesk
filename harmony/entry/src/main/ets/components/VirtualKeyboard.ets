@@ -109,7 +109,7 @@ export struct VirtualKeyboard {
     this.lastHapticAt = now;
     try {
       void vibrator.startVibration({
-        type: 'preset', effectId: vibrator.HapticFeedback.EFFECT_SOFT, intensity: 20
+        type: 'preset', effectId: vibrator.HapticFeedback.EFFECT_SOFT, intensity: 25
       }, { usage: 'touch' }).catch(() => {});
     } catch {
       // Keep the key responsive if the system rejects haptics.
