@@ -47,6 +47,11 @@ export function startVirtualDisplayProvider(binary, workspace) {
       }
       return display.displayID;
     },
+    async clear() {
+      if (!alive || !initialized) return;
+      await invoke('remove', name, '--json');
+      initialized = false;
+    },
     stop() { daemon.kill('SIGTERM'); }
   };
 }

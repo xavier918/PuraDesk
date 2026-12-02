@@ -90,104 +90,130 @@ export class LanDiagnostic {
       options.expectDataType = http.HttpDataType.ARRAY_BUFFER;
       options.maxLimit = 1024 * 1024;
       let requested = '';
-      let dynamic = initial === undefined;
+      let dynamic = !initial || initial.adaptive === true;
+      let confirmedViewport = '';
       let retries = 0;
       let refreshDisplaysAt = Date.now() + 2500;
       let selected = initial?.selected ?? 0;
       let attemptedDisplay = 0;
-      while (active()) {
-        const desired = selection.requested();
-        if (initial && desired !== attemptedDisplay) {
-          attemptedDisplay = desired;
-          if (desired > 0 && desired !== selected) {
+      try {
+        while (active()) {
+          const desired = selection.requested();
+          if (initial && desired !== attemptedDisplay) {
+            attemptedDisplay = desired;
+            if (desired > 0 && desired !== selected) {
+              options.method = http.RequestMethod.POST;
+              const result = await this.request(`${address}/v1/displays/select?id=${desired}`, options);
+              options.method = http.RequestMethod.GET;
+              if (result.responseCode === 403) { throw new Error('sharing-revoked'); }
+              if (result.responseCode === 204) {
+                selected = desired;
+                requested = '';
+                confirmedViewport = '';
+                resizing(true);
+              }
+              refreshDisplaysAt = 0;
+            }
+          }
+          if (initial && Date.now() >= refreshDisplaysAt) {
+            const catalog = await this.readDisplays(address, options);
+            if (catalog) {
+              if (selected !== catalog.selected || dynamic !== (catalog.adaptive === true)) {
+                requested = '';
+                confirmedViewport = '';
+              }
+              selected = catalog.selected;
+              dynamic = catalog.adaptive === true;
+              selection.update(catalog);
+            }
+            refreshDisplaysAt = Date.now() + 2500;
+          }
+          if (!active()) { break; }
+          const size = viewport();
+          const geometry = size.width + 'x' + size.height;
+          if (dynamic && (!initial || selected > 0) && size.width >= 240 && size.height >= 240 && geometry !== requested) {
+            resizing(true);
+            // Wait for rotation/layout to settle before asking macOS for a new mode.
+            await new Promise<void>((resolve) => { setTimeout(resolve, 260); });
+            if (!active()) { break; }
+            const settled = viewport();
+            if (size.width !== settled.width || size.height !== settled.height) { continue; }
             options.method = http.RequestMethod.POST;
-            const result = await this.request(`${address}/v1/displays/select?id=${desired}`, options);
+            options.readTimeout = 12000;
+            const configured = await this.request(
+              `${address}/v1/display/viewport?width=${size.width}&height=${size.height}`, options);
             options.method = http.RequestMethod.GET;
-            if (result.responseCode === 403) { throw new Error('sharing-revoked'); }
-            if (result.responseCode === 204) { selected = desired; }
-            refreshDisplaysAt = 0;
+            options.readTimeout = 5000;
+            if (!active()) { break; }
+            if (configured.responseCode === 403) { throw new Error('sharing-revoked'); }
+            if (!initial && configured.responseCode === 404) { dynamic = false; }
+            if (!initial && configured.responseCode !== 204 && dynamic) { throw new Error('display-resize-failed'); }
+            confirmedViewport = initial && configured.responseCode === 204 ? geometry : '';
+            requested = geometry;
+            retries = 0;
           }
-        }
-        if (initial && Date.now() >= refreshDisplaysAt) {
-          const catalog = await this.readDisplays(address, options);
-          if (catalog) { selected = catalog.selected; selection.update(catalog); }
-          refreshDisplaysAt = Date.now() + 2500;
-        }
-        if (!active()) { break; }
-        const size = viewport();
-        const geometry = size.width + 'x' + size.height;
-        if (dynamic && size.width >= 240 && size.height >= 240 && geometry !== requested) {
-          resizing(true);
-          // Wait for rotation/layout to settle before asking macOS for a new mode.
-          await new Promise<void>((resolve) => { setTimeout(resolve, 260); });
+          const response = await this.request(address + '/v1/video/frame.jpg', options);
           if (!active()) { break; }
-          const settled = viewport();
-          if (size.width !== settled.width || size.height !== settled.height) { continue; }
-          options.method = http.RequestMethod.POST;
-          options.readTimeout = 12000;
-          const configured = await this.request(
-            `${address}/v1/display/viewport?width=${size.width}&height=${size.height}`, options);
-          options.method = http.RequestMethod.GET;
-          options.readTimeout = 5000;
-          if (!active()) { break; }
-          if (configured.responseCode === 404) {
-            dynamic = false;
-            resizing(false);
-          } else if (configured.responseCode !== 204) {
-            throw new Error('display-resize-failed');
+          if (response.responseCode === 403) { throw new Error('sharing-revoked'); }
+          if (initial && response.responseCode === 409) {
+            selection.waiting('Mac 暂未共享屏幕');
+            await new Promise<void>((resolve) => { setTimeout(resolve, 450); });
+            continue;
           }
-          requested = geometry;
-          retries = 0;
-        }
-        const response = await this.request(address + '/v1/video/frame.jpg', options);
-        if (!active()) { break; }
-        if (response.responseCode === 403) { throw new Error('sharing-revoked'); }
-        if (initial && response.responseCode === 409) {
-          selection.waiting('Mac 暂未共享屏幕');
-          await new Promise<void>((resolve) => { setTimeout(resolve, 450); });
-          continue;
-        }
-        if (response.responseCode === 503 && (initial || (dynamic && requested)) && retries < 14) {
-          if (initial) { selection.waiting('正在获取共享屏幕…'); }
-          retries += 1;
-          await new Promise<void>((resolve) => { setTimeout(resolve, 350); });
-          continue;
-        }
-        if (response.responseCode === 503 || response.responseCode === 404) {
-          throw new Error('preview-unavailable');
-        }
-        if (response.responseCode !== 200 || !(response.result instanceof ArrayBuffer)) {
-          throw new Error('Invalid desktop response');
-        }
-        const source = image.createImageSource(response.result);
-        try {
-          const frame = await source.createPixelMap();
-          if (active()) {
-            const headers = response.header as Record<string, string>;
-            const name = Object.keys(headers).find((key) => key.toLowerCase() === 'x-puradesk-foreground');
-            const id = name ? headers[name] : '';
-            const modeHeader = Object.keys(headers).find((key) => key.toLowerCase() === 'x-puradesk-display-mode');
-            const mode = modeHeader ? headers[modeHeader] : '';
-            const displayHeader = Object.keys(headers).find((key) => key.toLowerCase() === 'x-puradesk-display-id');
-            const current = displayHeader ? Number(headers[displayHeader]) : 0;
-            const latest = viewport();
-            if (initial && selection.requested() !== attemptedDisplay) {
-              await frame.release();
-            } else if (!dynamic || !requested || geometry === latest.width + 'x' + latest.height) {
-              if (initial && current > 0 && current !== selected) { refreshDisplaysAt = 0; }
-              retries = 0;
-              show(frame, /^[A-Za-z0-9.-]{1,160}$/.test(id) ? id : '', /^\d+x\d+$/.test(mode) ? mode : '');
-              resizing(false);
+          if (response.responseCode === 503 && (initial || (dynamic && requested)) && retries < 14) {
+            if (initial) { selection.waiting('正在获取共享屏幕…'); }
+            retries += 1;
+            await new Promise<void>((resolve) => { setTimeout(resolve, 350); });
+            continue;
+          }
+          if (response.responseCode === 503 || response.responseCode === 404) {
+            throw new Error('preview-unavailable');
+          }
+          if (response.responseCode !== 200 || !(response.result instanceof ArrayBuffer)) {
+            throw new Error('Invalid desktop response');
+          }
+          const source = image.createImageSource(response.result);
+          try {
+            const frame = await source.createPixelMap();
+            if (active()) {
+              const headers = response.header as Record<string, string>;
+              const name = Object.keys(headers).find((key) => key.toLowerCase() === 'x-puradesk-foreground');
+              const id = name ? headers[name] : '';
+              const modeHeader = Object.keys(headers).find((key) => key.toLowerCase() === 'x-puradesk-display-mode');
+              const mode = modeHeader ? headers[modeHeader] : '';
+              const displayHeader = Object.keys(headers).find((key) => key.toLowerCase() === 'x-puradesk-display-id');
+              const current = displayHeader ? Number(headers[displayHeader]) : 0;
+              const viewportHeader = Object.keys(headers).find((key) => key.toLowerCase() === 'x-puradesk-viewport');
+              const receivedViewport = viewportHeader ? headers[viewportHeader] : '';
+              const latest = viewport();
+              if (initial && confirmedViewport && !receivedViewport) {
+                requested = '';
+                confirmedViewport = '';
+                await frame.release();
+              } else if (initial && (selection.requested() !== attemptedDisplay || (confirmedViewport &&
+                receivedViewport !== confirmedViewport))) {
+                await frame.release();
+              } else if (!dynamic || !requested || geometry === latest.width + 'x' + latest.height) {
+                if (initial && current > 0 && current !== selected) { refreshDisplaysAt = 0; }
+                retries = 0;
+                show(frame, /^[A-Za-z0-9.-]{1,160}$/.test(id) ? id : '', /^\d+x\d+$/.test(mode) ? mode : '');
+                resizing(false);
+              } else {
+                await frame.release();
+              }
             } else {
               await frame.release();
             }
-          } else {
-            await frame.release();
+          } finally {
+            await source.release();
           }
-        } finally {
-          await source.release();
+          await new Promise<void>((resolve) => { setTimeout(resolve, 400); });
         }
-        await new Promise<void>((resolve) => { setTimeout(resolve, 400); });
+      } finally {
+        if (initial) {
+          options.method = http.RequestMethod.POST;
+          try { await this.request(address + '/v1/display/release', options); } catch { /* The host expires idle leases. */ }
+        }
       }
     });
   }

@@ -17,11 +17,13 @@ const displayOption = process.argv.slice(2).find((arg) => arg.startsWith('--disp
 const displayID = displayOption?.slice('--display-id='.length);
 const providerOption = process.argv.slice(2).find((arg) => arg.startsWith('--what-screen='));
 const providerPath = providerOption?.slice('--what-screen='.length);
+const adaptiveOption = process.argv.slice(2).find((arg) => arg.startsWith('--adaptive-provider='));
+const adaptiveProvider = adaptiveOption?.slice('--adaptive-provider='.length);
 const workspaceOption = process.argv.slice(2).find((arg) => arg.startsWith('--workspace='));
 const captureOption = process.argv.slice(2).find((arg) => arg.startsWith('--capture-executable='));
 const positional = process.argv.slice(2).filter((arg) =>
   !['--preview', '--managed', '--headless'].includes(arg) && arg !== displayOption && arg !== providerOption &&
-  arg !== workspaceOption && arg !== captureOption);
+  arg !== workspaceOption && arg !== captureOption && arg !== adaptiveOption);
 const [host, portText = '7443'] = positional;
 const port = Number(portText);
 const shared = host && (
@@ -30,10 +32,10 @@ const shared = host && (
 );
 const isLocal = Object.values(networkInterfaces()).flat().some((entry) => entry?.address === host);
 if (!isIPv4(host ?? '') || !shared || !isLocal || !Number.isInteger(port) || port < 1024 || port > 65535 ||
-    positional.length > 2 || ((headless || workspaceOption || captureOption) && !managed) || (managed && (providerOption || displayOption)) || (providerPath !== undefined && (!preview || displayID || !providerPath.startsWith('/'))) ||
+    positional.length > 2 || (adaptiveOption && (!managed || !adaptiveProvider.startsWith('/'))) || ((headless || workspaceOption || captureOption) && !managed) || (managed && (providerOption || displayOption)) || (providerPath !== undefined && (!preview || displayID || !providerPath.startsWith('/'))) ||
     (displayID !== undefined && (!preview || !/^\d{1,10}$/.test(displayID) ||
       Number(displayID) < 1 || Number(displayID) > 0xffffffff))) {
-  console.error('Usage: node scripts/lan-probe.mjs <private-IPv4> [port] [--managed | --preview [--display-id=N | --what-screen=/path]]');
+  console.error('Usage: node scripts/lan-probe.mjs <private-IPv4> [port] [--managed [--adaptive-provider=/path] | --preview [--display-id=N | --what-screen=/path]]');
   process.exit(1);
 }
 
@@ -177,7 +179,7 @@ server.maxConnections = 8;
 server.listen(port, host, () => {
   console.log(`PuraDesk LAN diagnostic: https://${host}:${port}`);
   if (managed) {
-    mirror = managedMirror({ workspace, executable: previewHost, host, port, ca, pin, expiresAt, headless });
+    mirror = managedMirror({ workspace, executable: previewHost, host, port, ca, pin, expiresAt, headless, adaptiveProvider });
     mirror.onManagerExit(shutdown);
     console.log(`PuraDesk mirror state: ${workspace}`);
     return;
@@ -189,11 +191,14 @@ server.listen(port, host, () => {
     console.log('Desktop preview enabled for this paired client. Stop this process to turn off sharing.');
   }
 });
-function shutdown() {
+let stopping = false;
+async function shutdown() {
+  if (stopping) return;
+  stopping = true;
   capture?.kill();
-  mirror?.close();
   provider?.stop();
   server.closeAllConnections();
   server.close();
+  await mirror?.close();
 }
 for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, shutdown);

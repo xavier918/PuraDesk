@@ -3,13 +3,15 @@ import { createHash, X509Certificate } from 'node:crypto';
 import { mkdirSync, readFileSync, rmSync, writeFileSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
+import { adaptiveMirror } from './adaptive-mirror.mjs';
 
 const run = promisify(execFile);
 const deviceID = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
 const publicKeyPin = (key) => createHash('sha256').update(key.export({ format: 'der', type: 'spki' })).digest('base64');
 
-export function managedMirror({ workspace, executable, host, port, ca, pin, expiresAt, headless }) {
+export function managedMirror({ workspace, executable, host, port, ca, pin, expiresAt, headless, adaptiveProvider }) {
   const settings = join(workspace, 'policy.json');
+  const adaptive = adaptiveProvider ? adaptiveMirror(executable, adaptiveProvider, workspace) : undefined;
   const grants = new Map();
   const selections = new Map();
   const captures = new Map();
@@ -19,7 +21,7 @@ export function managedMirror({ workspace, executable, host, port, ca, pin, expi
   let refresh;
   let closed = false;
   let provisioning = false;
-  const manager = headless ? undefined : spawn(executable, ['--manage-mirror', workspace, `${host}:${port}`],
+  const manager = headless ? undefined : spawn(executable, ['--manage-mirror', workspace, `${host}:${port}`, ...(adaptive ? ['adaptive'] : [])],
     { stdio: 'inherit' });
 
   function policy() {
@@ -104,7 +106,9 @@ export function managedMirror({ workspace, executable, host, port, ca, pin, expi
 
   const timer = setInterval(() => {
     void provision();
-    const allowed = policy().displays;
+    const settings = policy();
+    adaptive?.expire(settings);
+    const allowed = settings.displays;
     for (const [id, capture] of captures) {
       if (!allowed.includes(id) || Date.now() - capture.lastRequest > 6000) stopCapture(id);
     }
@@ -130,16 +134,37 @@ export function managedMirror({ workspace, executable, host, port, ca, pin, expi
       response.writeHead(200, { 'Content-Type': 'text/plain' }).end('puradesk-probe-v1');
     } else if (request.method === 'GET' && url.pathname === '/v1/displays') {
       response.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
-      response.end(JSON.stringify({ displays: allowed.map(({ identity, ...display }) => display), selected: selected?.id ?? 0 }));
+      response.end(JSON.stringify({ displays: allowed.map(({ identity, ...display }) => display), selected: selected?.id ?? 0, adaptive: Boolean(adaptive && settings.adaptive !== false) }));
     } else if (request.method === 'POST' && url.pathname === '/v1/displays/select') {
       request.resume();
       const target = allowed.find((screen) => String(screen.id) === url.searchParams.get('id'));
       if (!target) { response.writeHead(404).end(); return; }
+      if (target.identity !== selected?.identity) await adaptive?.release(device.id);
       selections.set(device.id, target.identity);
+      response.writeHead(204).end();
+    } else if (request.method === 'POST' && url.pathname === '/v1/display/viewport') {
+      request.resume();
+      response.setTimeout(14000);
+      if (!adaptive || settings.adaptive === false) { response.writeHead(404).end(); return; }
+      if (!selected) { response.writeHead(422).end(); return; }
+      const width = Number(url.searchParams.get('width'));
+      const height = Number(url.searchParams.get('height'));
+      const code = await adaptive.configure(device.id, selected, width, height);
+      const latest = policy();
+      if (!authorization(cert, latest) || latest.adaptive === false || !latest.displays.includes(selected.identity)) {
+        await adaptive.release(device.id);
+        response.writeHead(403).end();
+        return;
+      }
+      response.writeHead(code).end();
+    } else if (request.method === 'POST' && url.pathname === '/v1/display/release') {
+      request.resume();
+      await adaptive?.release(device.id);
       response.writeHead(204).end();
     } else if (request.method === 'GET' && url.pathname === '/v1/video/frame.jpg') {
       if (!selected) { response.writeHead(409).end(); return; }
-      const capture = captureFor(selected);
+      const managed = settings.adaptive === false ? undefined : adaptive?.frame(selected, device.id);
+      const capture = managed ?? captureFor(selected);
       try {
         const frame = readFileSync(capture.file);
         let app = '';
@@ -148,7 +173,8 @@ export function managedMirror({ workspace, executable, host, port, ca, pin, expi
           'Content-Type': 'image/jpeg', 'Cache-Control': 'no-store', 'Content-Length': frame.length,
           'x-puradesk-foreground': /^[A-Za-z0-9.-]{1,160}$/.test(app) ? app : '',
           'x-puradesk-display-id': String(selected.id),
-          'x-puradesk-display-mode': `${selected.width}x${selected.height}`
+          'x-puradesk-display-mode': managed ? `${managed.mode.width}x${managed.mode.height}` : `${selected.width}x${selected.height}`,
+          'x-puradesk-viewport': managed?.viewport ?? ''
         }).end(frame);
       } catch {
         response.writeHead(503).end();
@@ -169,12 +195,13 @@ export function managedMirror({ workspace, executable, host, port, ca, pin, expi
       manager?.once('error', callback);
       manager?.once('exit', callback);
     },
-    close() {
+    async close() {
       if (closed) return;
       closed = true;
       clearInterval(timer);
       for (const id of captures.keys()) stopCapture(id);
       manager?.kill();
+      await adaptive?.close();
     }
   };
 }

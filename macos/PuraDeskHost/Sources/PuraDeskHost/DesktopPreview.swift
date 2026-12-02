@@ -5,11 +5,13 @@ import Foundation
 import ScreenCaptureKit
 
 enum DesktopPreview {
-    enum Failure: Error { case permissionRequired, displayUnavailable }
+    enum Failure: Error { case permissionRequired, displayUnavailable, overlayUnavailable }
 
-    static func publish(to destination: URL, displayID: UInt32? = nil) async throws {
+    static func publish(to destination: URL, displayID: UInt32? = nil, excluding windowID: UInt32? = nil) async throws {
         guard CGPreflightScreenCaptureAccess() else { throw Failure.permissionRequired }
-        let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+        let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: windowID == nil)
+        let exclusions = content.windows.filter { $0.windowID == windowID }
+        if windowID != nil && exclusions.isEmpty { throw Failure.overlayUnavailable }
         let sourceID = displayID ?? CGMainDisplayID()
         guard let display = content.displays.first(where: { $0.displayID == sourceID }) else {
             throw Failure.displayUnavailable
@@ -20,7 +22,7 @@ enum DesktopPreview {
         configuration.showsCursor = true
         configuration.minimumFrameInterval = CMTime(value: 1, timescale: 3)
         configuration.queueDepth = 3
-        let filter = SCContentFilter(display: display, excludingWindows: [])
+        let filter = SCContentFilter(display: display, excludingWindows: exclusions)
         let contextPath = destination.appendingPathExtension("app-id")
         var lastApplicationID: String?
         let (frames, continuation) = AsyncThrowingStream<Data, Error>.makeStream(bufferingPolicy: .bufferingNewest(1))

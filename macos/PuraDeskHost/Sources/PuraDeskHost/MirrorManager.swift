@@ -1,4 +1,5 @@
 import AppKit
+import ApplicationServices
 import CoreGraphics
 import Foundation
 import SwiftUI
@@ -13,6 +14,7 @@ private struct MirrorPolicy: Codable {
     var displays: [String] = []
     var preferred: String? = nil
     var devices: [MirrorDevice] = []
+    var adaptive: Bool? = nil
 }
 
 @MainActor
@@ -71,6 +73,7 @@ private struct MirrorSettingsView: View {
     @State private var deviceName = ""
     let endpoint: String
     let bundled: Bool
+    let adaptive: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
@@ -79,6 +82,17 @@ private struct MirrorSettingsView: View {
                 Text(endpoint).font(.callout.monospaced()).foregroundStyle(.secondary)
                 if bundled && !CGPreflightScreenCaptureAccess() {
                     Button("授权屏幕录制") { _ = CGRequestScreenCaptureAccess() }
+                }
+            }
+            if adaptive {
+                Toggle("自适应镜像并遮黑选中的物理屏", isOn: Binding(
+                    get: { settings.policy.adaptive != false },
+                    set: { enabled in settings.update { $0.adaptive = enabled } }))
+                if !AXIsProcessTrusted() {
+                    Button("授权辅助功能以保留窗口位置") {
+                        let key = "AXTrustedCheckOptionPrompt"
+                        _ = AXIsProcessTrustedWithOptions([key: true] as CFDictionary)
+                    }
                 }
             }
             GroupBox("允许共享的屏幕") {
@@ -162,15 +176,17 @@ final class MirrorManager: NSObject, NSApplicationDelegate {
     private let endpoint: String
     private var window: NSWindow?
     private let server: Process?
+    private let adaptive: Bool
 
-    init(directory: URL, endpoint: String, server: Process?) {
+    init(directory: URL, endpoint: String, server: Process?, adaptive: Bool) {
         self.directory = directory
         self.endpoint = endpoint
         self.server = server
+        self.adaptive = adaptive
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        let content = MirrorSettingsView(settings: MirrorSettings(directory: directory), endpoint: endpoint, bundled: server != nil)
+        let content = MirrorSettingsView(settings: MirrorSettings(directory: directory), endpoint: endpoint, bundled: server != nil, adaptive: adaptive)
         let window = NSWindow(contentViewController: NSHostingController(rootView: ScrollView { content }))
         window.title = "PuraDesk"
         window.setContentSize(NSSize(width: 540, height: 480))
@@ -202,11 +218,14 @@ final class MirrorManager: NSObject, NSApplicationDelegate {
         process.executableURL = resources.appendingPathComponent("node")
         process.arguments = [resources.appendingPathComponent("lan-probe.mjs").path, address, "7445", "--managed", "--headless",
                              "--workspace=" + directory.path, "--capture-executable=" + executable]
+        let provider = try? String(contentsOf: resources.appendingPathComponent("display-provider.txt"), encoding: .utf8)
+        let adaptive = provider.map { $0.hasPrefix("/") && FileManager.default.isExecutableFile(atPath: $0) } ?? false
+        if adaptive, let provider { process.arguments?.append("--adaptive-provider=" + provider) }
         do {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false,
                                                     attributes: [.posixPermissions: 0o700])
             try process.run()
-            run(directory: directory, endpoint: address + ":7445", server: process)
+            run(directory: directory, endpoint: address + ":7445", server: process, adaptive: adaptive)
         } catch {
             startupError("无法启动共享服务。")
         }
@@ -221,9 +240,9 @@ final class MirrorManager: NSObject, NSApplicationDelegate {
         alert.runModal()
     }
 
-    static func run(directory: URL, endpoint: String, server: Process? = nil) {
+    static func run(directory: URL, endpoint: String, server: Process? = nil, adaptive: Bool = false) {
         let app = NSApplication.shared
-        let delegate = MirrorManager(directory: directory, endpoint: endpoint, server: server)
+        let delegate = MirrorManager(directory: directory, endpoint: endpoint, server: server, adaptive: adaptive)
         app.delegate = delegate
         app.setActivationPolicy(.regular)
         let menu = NSMenu()

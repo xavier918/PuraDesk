@@ -15,8 +15,9 @@ enum PuraDeskHostMain {
             try FileHandle.standardOutput.write(contentsOf: JSONEncoder().encode(MirrorDisplay.available()))
             return
         }
-        if arguments.count == 3, arguments.first == "--manage-mirror" {
-            MirrorManager.run(directory: URL(fileURLWithPath: arguments[1], isDirectory: true), endpoint: arguments[2])
+        if (3...4).contains(arguments.count), arguments.first == "--manage-mirror" {
+            MirrorManager.run(directory: URL(fileURLWithPath: arguments[1], isDirectory: true), endpoint: arguments[2],
+                              adaptive: arguments.count == 4 && arguments[3] == "adaptive")
             return
         }
         if arguments == ["--frontmost-app"] {
@@ -26,6 +27,16 @@ enum PuraDeskHostMain {
         if arguments == ["--list-displays"] {
             for display in try await ScreenCaptureProbe.displays() { print(display) }
             return
+        }
+        if arguments.count == 5, arguments.first == "--capture-adaptive",
+           let physical = UInt32(arguments[2]), let virtual = UInt32(arguments[4]) {
+            do {
+                try await AdaptiveMirror.publish(to: arguments[1], physical: physical, identity: arguments[3], virtual: virtual)
+                return
+            } catch {
+                FileHandle.standardError.write(Data("adaptive mirror failed: \(error)\n".utf8))
+                Foundation.exit(EXIT_FAILURE)
+            }
         }
         if arguments.first == "--capture-jpeg" {
             guard arguments.count == 2 || ((3...4).contains(arguments.count) && UInt32(arguments[2]) != nil) else {

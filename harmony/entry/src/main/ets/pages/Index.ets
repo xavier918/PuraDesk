@@ -1,6 +1,7 @@
 import { common } from '@kit.AbilityKit';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { image } from '@kit.ImageKit';
+import { DisplayContour } from '../components/DisplayContour';
 import { InputGlyph, InputGlyphKind } from '../components/InputGlyph';
 import { ApplicationShortcuts, ShortcutHint, shortcutsFor } from '../model/ApplicationShortcuts';
 import { SharedDisplay, SharedDisplays } from '../model/SharedDisplays';
@@ -33,6 +34,9 @@ struct Index {
   @State private frameHeight: number = 0;
   @State private sourceMode: string = '';
   @State private adjustingDisplay: boolean = false;
+  @State private raisedDisplay: boolean = false;
+  private transitionStarted: number = 0;
+  private transitionTimer: number = -1;
   @State private showDisplayInfo: boolean = false;
   @State private sharedDisplays: SharedDisplay[] = [];
   @State private managedMirror: boolean = false;
@@ -115,7 +119,7 @@ struct Index {
     try {
       await this.diagnostic().preview({ host: this.host.trim(), port: Number(this.port) }, profile,
         () => this.previewing, () => ({ width: this.viewportWidth, height: this.viewportHeight }),
-        (pending) => { this.adjustingDisplay = pending; }, (frame, applicationId, sourceMode) => {
+        (pending) => { if (pending) { this.beginDisplayTransition(); } else { this.finishDisplayTransition(); } }, (frame, applicationId, sourceMode) => {
           this.desktopFrame = frame;
           this.sourceMode = sourceMode;
           if (this.showDisplayInfo) {
@@ -140,7 +144,10 @@ struct Index {
           },
           waiting: (reason: string) => {
             this.status = reason;
-            this.desktopFrame = undefined;
+            if (reason === 'Mac 暂未共享屏幕') {
+              this.desktopFrame = undefined;
+              this.cancelDisplayTransition();
+            }
           }
         });
     } catch (error) {
@@ -164,7 +171,7 @@ struct Index {
       this.showingShortcuts = false;
       this.fullscreenDesktop = false;
       this.showDisplayInfo = false;
-      this.adjustingDisplay = false;
+      this.cancelDisplayTransition();
       this.sourceMode = '';
       this.managedMirror = false;
       this.sharedDisplays = [];
@@ -178,7 +185,7 @@ struct Index {
     this.previewing = false;
     this.desktopFrame = undefined;
     this.showingShortcuts = false;
-    this.adjustingDisplay = false;
+    this.cancelDisplayTransition();
     this.status = '已停止预览';
   }
 
@@ -191,6 +198,7 @@ struct Index {
       if (this.posture === posture) { return; }
       this.posture = posture;
       if (this.previewing && posture !== DesktopPosture.Unknown) {
+        this.beginDisplayTransition();
         this.fullscreenDesktop = posture === DesktopPosture.Flat;
       }
     });
@@ -243,23 +251,59 @@ struct Index {
     }.padding(8).borderRadius(7).backgroundColor('#E8242B32')
   }
 
+  private beginDisplayTransition(): void {
+    if (!this.previewing || !this.desktopFrame) { return; }
+    if (this.transitionTimer !== -1) { clearTimeout(this.transitionTimer); this.transitionTimer = -1; }
+    if (this.adjustingDisplay) { return; }
+    this.transitionStarted = Date.now();
+    this.adjustingDisplay = true;
+    this.getUIContext().animateTo({ duration: 220, curve: Curve.EaseOut }, () => {
+      this.raisedDisplay = true;
+    });
+  }
+
+  private finishDisplayTransition(): void {
+    if (!this.adjustingDisplay || this.transitionTimer !== -1) { return; }
+    this.transitionTimer = setTimeout(() => {
+      this.transitionTimer = -1;
+      this.getUIContext().animateTo({ duration: 270, curve: Curve.EaseInOut }, () => {
+        this.adjustingDisplay = false;
+        this.raisedDisplay = false;
+      });
+    }, Math.max(0, 950 - (Date.now() - this.transitionStarted)));
+  }
+
+  private cancelDisplayTransition(): void {
+    if (this.transitionTimer !== -1) { clearTimeout(this.transitionTimer); }
+    this.transitionTimer = -1;
+    this.adjustingDisplay = false;
+    this.raisedDisplay = false;
+  }
+
   @Builder
-  resizeIndicator() {
-    Column() {
-      Row().width('100%').height(3)
-        .linearGradient({ direction: GradientDirection.Right, colors: [['#55DFE1', 0], ['#A78BFA', 1]] })
-      Row() {
-        Row().width(3).height('100%')
-          .linearGradient({ direction: GradientDirection.Bottom, colors: [['#55DFE1', 0], ['#629AF3', 1]] })
+  desktopSurface() {
+    Stack({ alignContent: Alignment.Center }) {
+      if (this.desktopFrame) {
+        Image(this.desktopFrame).width('100%').height('100%').objectFit(ImageFit.Cover)
+          .blur(36).scale({ x: 1.12, y: 1.12 }).opacity(this.raisedDisplay ? 0.33 : 0)
         Stack() {
-          Text('正在调整 Mac 副屏…').fontSize(12).fontColor('#F1EDF9')
-            .backgroundColor('#E8242B32').padding(8).borderRadius(7)
-        }.layoutWeight(1).height('100%')
-        Row().width(3).height('100%')
-          .linearGradient({ direction: GradientDirection.Bottom, colors: [['#A78BFA', 0], ['#ED8FB7', 1]] })
-      }.layoutWeight(1).width('100%')
-      Row().width('100%').height(3)
-        .linearGradient({ direction: GradientDirection.Right, colors: [['#629AF3', 0], ['#ED8FB7', 1]] })
+          Stack() {
+            Image(this.desktopFrame).width('100%').height('100%').objectFit(ImageFit.Contain)
+          }.width('100%').height('100%').backgroundColor('#090D13')
+            .borderRadius(this.raisedDisplay ? 18 : 0).clip(true)
+            .shadow({ radius: this.raisedDisplay ? 22 : 0, color: '#AA000000', offsetY: 8 })
+        }.width('100%').height('100%').padding(this.raisedDisplay ? 17 : 0)
+        if (this.adjustingDisplay) {
+          DisplayContour()
+          Column({ space: 4 }) {
+            if (this.sourceMode) {
+              Text(this.sourceMode.replace('x', ' × ')).fontSize(21).fontWeight(FontWeight.Medium)
+                .fontColor('#EAF9F5')
+            }
+            Text('正在匹配显示区域').fontSize(12).fontColor('#C9DAD9')
+          }.padding({ left: 14, right: 14, top: 8, bottom: 8 }).borderRadius(12).backgroundColor('#CE172329')
+        }
+      }
     }.width('100%').height('100%').hitTestBehavior(HitTestMode.None)
   }
 
@@ -270,6 +314,7 @@ struct Index {
     }.width(38).height(32).padding(0).borderRadius(7).backgroundColor('#E828353D')
       .accessibilityText(this.fullscreenDesktop ? '恢复折叠布局' : '整屏桌面')
       .onClick(() => {
+        this.beginDisplayTransition();
         this.fullscreenDesktop = !this.fullscreenDesktop;
         this.showingShortcuts = false;
       })
@@ -306,7 +351,7 @@ struct Index {
             if (display.id !== this.selectedDisplay) {
               this.requestedDisplay = display.id;
               this.status = '正在切换屏幕…';
-              this.desktopFrame = undefined;
+              this.beginDisplayTransition();
             }
             this.showingDisplays = false;
           })
@@ -344,8 +389,7 @@ struct Index {
             Text(this.status).fontSize(12).fontColor('#AAB2C0')
           }.width('90%').constraintSize({ maxWidth: 360 }).padding(12).borderRadius(12).backgroundColor('#181B21')
         } else if (this.desktopFrame) {
-          Image(this.desktopFrame).width('100%').height('100%')
-            .objectFit(ImageFit.Contain)
+          this.desktopSurface()
           if (!this.fullscreenDesktop && this.showDisplayInfo) {
             Column() {
               this.displayInfo()
@@ -386,14 +430,15 @@ struct Index {
             .hitTestBehavior(HitTestMode.Transparent)
         }
         if (this.showingDisplays) { this.screenPicker() }
-        if (this.adjustingDisplay) {
-          this.resizeIndicator()
-        }
       }.layoutWeight(1).width('100%').backgroundColor('#090B0E').clip(true)
         .onAreaChange((_previous, current) => {
           const ui = this.getUIContext();
-          this.viewportWidth = Math.round(ui.vp2px(Number(current.width)));
-          this.viewportHeight = Math.round(ui.vp2px(Number(current.height)));
+          const width = Math.round(ui.vp2px(Number(current.width)));
+          const height = Math.round(ui.vp2px(Number(current.height)));
+          if (width === this.viewportWidth && height === this.viewportHeight) { return; }
+          this.viewportWidth = width;
+          this.viewportHeight = height;
+          this.beginDisplayTransition();
         })
       if (!this.fullscreenDesktop) {
       Column({ space: 6 }) {
