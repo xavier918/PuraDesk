@@ -57,10 +57,25 @@ function shortcutPath(icon: ShortcutIcon): string {
 }
 
 @Component
+export struct ApplicationShortcutGlyph {
+  @Prop icon: ShortcutIcon;
+
+  build() {
+    Stack() {
+      Path({ width: '24px', height: '24px', commands: shortcutPath(this.icon) })
+        .fill(Color.Transparent).stroke(LEGEND_COLOR).strokeWidth('1.7px')
+        .strokeLineCap(LineCapStyle.Round).strokeLineJoin(LineJoinStyle.Round)
+        .scale({ x: this.getUIContext().vp2px(1), y: this.getUIContext().vp2px(1) })
+    }.width(24).height(24).hitTestBehavior(HitTestMode.None)
+  }
+}
+
+@Component
 export struct ApplicationShortcutStrip {
   @Prop application: ApplicationShortcuts;
   @Prop canSend: boolean = false;
   onShortcut: (applicationId: string, hint: ShortcutHint) => void = () => {};
+  onHelp: (applicationId: string, keys: string) => void = () => {};
   @State private hasMore: boolean = false;
   private readonly scroller: Scroller = new Scroller();
   private contentWidth: number = 0;
@@ -71,16 +86,6 @@ export struct ApplicationShortcutStrip {
     this.hasMore = this.viewportWidth > 0 && remaining > 1;
   }
 
-  @Builder
-  glyph(icon: ShortcutIcon) {
-    Stack() {
-      Path({ width: '24px', height: '24px', commands: shortcutPath(icon) })
-        .fill(Color.Transparent).stroke(LEGEND_COLOR).strokeWidth('1.7px')
-        .strokeLineCap(LineCapStyle.Round).strokeLineJoin(LineJoinStyle.Round)
-        .scale({ x: this.getUIContext().vp2px(1), y: this.getUIContext().vp2px(1) })
-    }.width(24).height(24).hitTestBehavior(HitTestMode.None)
-  }
-
   build() {
     Stack({ alignContent: Alignment.End }) {
       Scroll(this.scroller) {
@@ -88,7 +93,7 @@ export struct ApplicationShortcutStrip {
           ForEach(this.application.hints, (hint: ShortcutHint) => {
             Button({ type: ButtonType.Normal }) {
               if (hint.icon !== undefined) {
-                this.glyph(hint.icon)
+                ApplicationShortcutGlyph({ icon: hint.icon })
               } else {
                 Text(hint.shortLabel ?? hint.caption).fontSize(9).fontColor(LEGEND_COLOR).maxLines(2)
                   .textAlign(TextAlign.Center).textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -98,6 +103,8 @@ export struct ApplicationShortcutStrip {
               .backgroundColor(KEY_COLOR).enabled(this.canSend)
               .accessibilityText(this.application.name + '：' + hint.caption + '，' + hint.keys)
               .onClick(() => this.onShortcut(this.application.applicationId, hint))
+              .priorityGesture(LongPressGesture({ duration: 500 })
+                .onAction(() => this.onHelp(this.application.applicationId, hint.keys)))
           }, (hint: ShortcutHint) => hint.keys)
         }.height('100%')
           .onAreaChange((_old, area) => {
