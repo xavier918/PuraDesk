@@ -1,6 +1,7 @@
 import { common } from '@kit.AbilityKit';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { image } from '@kit.ImageKit';
+import { ApplicationShortcutStrip } from '../components/ApplicationShortcutStrip';
 import { DisplayContour } from '../components/DisplayContour';
 import { InputGlyph, InputGlyphKind } from '../components/InputGlyph';
 import { ApplicationShortcuts, ShortcutHint, shortcutsFor } from '../model/ApplicationShortcuts';
@@ -275,31 +276,14 @@ struct Index {
 
   @Builder
   activeShortcutBar() {
-    if (this.applicationShortcuts && !this.showingDisplays && !this.choosingLayout) {
-      ForEach([this.applicationShortcuts], (application: ApplicationShortcuts) => {
-        this.shortcutBar(application)
-      }, (application: ApplicationShortcuts) => application.applicationId)
-    }
-  }
-
-  @Builder
-  shortcutBar(application: ApplicationShortcuts) {
-    Row({ space: 4 }) {
-      Text(application.name).fontSize(11).fontColor('#D6CBEB').maxLines(1)
-        .padding({ left: 5, right: 3 })
-      ForEach(application.hints, (hint: ShortcutHint) => {
-        Button({ type: ButtonType.Normal }) {
-          Row({ space: 3 }) {
-            Text(hint.caption).fontSize(10).fontColor('#F1EDF9').maxLines(1)
-              .textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
-            Text(hint.keys).fontSize(10).fontColor('#D8CBF2').maxLines(1)
-          }.width('100%')
-        }.layoutWeight(1).height(28).padding({ left: 5, right: 5 }).borderRadius(5)
-          .backgroundColor('#3C354A').enabled(this.controlGranted)
-          .accessibilityText(application.name + '：' + hint.caption + '，' + hint.keys)
-          .onClick(() => this.sendShortcut(application.applicationId, hint))
-      }, (hint: ShortcutHint) => application.applicationId + ':' + hint.keys)
-    }.width('100%').height(34).padding(3).borderRadius(8).backgroundColor('#EC232126')
+    Row() {
+      if (this.applicationShortcuts && !this.showingDisplays && !this.choosingLayout) {
+        ForEach([this.applicationShortcuts], (application: ApplicationShortcuts) => {
+          ApplicationShortcutStrip({ application, canSend: this.controlGranted && !this.adjustingDisplay,
+            onShortcut: (applicationId, hint) => this.sendShortcut(applicationId, hint) })
+        }, (application: ApplicationShortcuts) => application.applicationId)
+      }
+    }.layoutWeight(1).height(36)
   }
 
   @Builder
@@ -488,10 +472,9 @@ struct Index {
         if (this.fullscreenDesktop && this.previewing) {
           Column() {
             Blank()
-            this.activeShortcutBar()
             Row({ space: 6 }) {
               if (this.showDisplayInfo && this.desktopFrame) { this.displayInfo() }
-              Blank()
+              this.activeShortcutBar()
               if (this.managedMirror) { this.screenPickerButton() }
               this.displayButton()
             }.width('100%')
@@ -530,7 +513,7 @@ struct Index {
               .accessibilityText('当前布局：' + this.layoutTitle() + '，点击切换')
               .onClick(() => this.cycleLayout())
           }
-          Blank()
+          this.activeShortcutBar()
           if (this.previewing) {
             if (this.managedMirror) { this.screenPickerButton() }
             this.displayButton()
@@ -551,7 +534,6 @@ struct Index {
               .onClick(() => this.previewing ? this.stopPreview() : this.toggleConnection())
           }
         }.width('100%').height(36)
-        this.activeShortcutBar()
         if (this.inputLayout !== InputLayout.Trackpad) {
           VirtualKeyboard({ onKey: (code, modifiers) => this.sendInput({ kind: 'key', code, modifiers }) })
             .layoutWeight(this.inputLayout === InputLayout.Combined ? 19 : 1)
