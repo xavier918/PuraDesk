@@ -48,8 +48,8 @@ const MODIFIER_ROW: Keycap[] = [
   key('Space', 21), key('⌘', 5, '', 'command', 'left'), key('⌥', 4, '', 'option', 'left')
 ];
 const MODIFIERS: string[] = ['fn', '⌃', '⌥', '⌘', '⇧'];
-const KEY_COLOR: string = '#191919';
-const LEGEND_COLOR: string = '#F0EFED';
+export const KEY_COLOR: string = '#191919';
+export const LEGEND_COLOR: string = '#F0EFED';
 
 function keySymbol(label: string): string {
   switch (label) {
