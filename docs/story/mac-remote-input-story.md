@@ -11,6 +11,7 @@
 - 手机可发送 ANSI 键位、组合修饰键、触控板移动、单击、双击、右键与双指滚动。应用快捷键随共享屏幕的焦点更新。在键盘布局中，快捷键位于紫色布局按钮右侧，与屏幕、连接等控件同排。整屏模式也共用原有工具栏。Mac 在执行前核对前台应用和目标窗口的位置。
 - 快捷键与布局按钮同为 45×32 vp，沿用键盘的配色。常见动作共享语义化图标，难以用图标表达的动作显示短文字。完整应用名、动作说明和组合键保存在预置表中，供辅助功能与后续帮助页共用。
 - 首批覆盖 iTerm2、Docker Desktop、Termius、VS Code、Chrome、Xcode、DevEco Studio、Simulator、访达、终端、预览、备忘录、QuickTime Player、文本编辑、WPS Office 与有道云笔记。Docker Desktop、Termius 和有道云笔记按本机安装版本核对默认键位。其他有文档支持的预置按对应平台的默认键位配置。[iTerm2](https://iterm2.com/documentation-highlights.html) · [VS Code](https://code.visualstudio.com/docs/configure/keybindings) · [Chrome](https://support.google.com/chrome/answer/157179) · [Xcode](https://developer.apple.com/library/archive/documentation/IDEs/Conceptual/xcode_help-command_shortcuts/MenuCommands/MenuCommands014.html)
+- 微信与企业微信加入设置键。企业微信另加入本机快捷键页显示的全局搜索 `⇧⌘F`。
 - 两种触控板布局都采用 1.85:1 的宽高比和无边框灰色表面。键帽采用近黑色和实拍参考的刻字位置，底板使用带细颗粒的中性灰渐变。
 - 键盘右上角新增调度中心键。`Control + ← / →` 和调度中心组合键经 macOS 系统事件通道投递到所选屏幕。指针在其他屏幕时先移回共享屏，普通按键仍要求目标窗口在共享屏。
 - 虚拟键盘使用 HarmonyOS 的轻触反馈，按用户体验反馈将柔和预设强度从 20 调至 25，短间隔内不重复触发。
@@ -30,4 +31,5 @@
 - Mac 和鸿蒙签名构建通过。Pura X Max 的组合布局更新后实测为 674×364 物理像素。用户在 Pura X Max 上复测了调度中心和左右切换并确认通过，也确认了强度调至 25 后的键盘触感。
 - 使用真实双向 TLS 的隔离联调验证控制关闭时拒绝、当前画面绑定、双屏切换后拒绝旧帧输入、控制权限可即时撤销。焦点不在选中屏时，真实 Mac 主机的键盘请求返回 422。Pura X Max 通过 Wi-Fi 完成移动、单击和 8 次按键测试，事件均送达所选屏幕上的 Mac 测试窗口。
 - 访达临时窗口移入共享屏后，Mac 发布访达并接收「新建文件夹」快捷键。目标应用不符时返回 422。签名包已通过 USB 更新，待解锁手机核对快捷键栏的切换与点按。
+- 在 Pura X Max 上用八个 Termius 预置动作和固定控件构造溢出。紫色布局键与应用快捷键均为 124×88 px。滑到末尾时渐隐消失、最后一键出现，滑回起点时渐隐恢复，固定控件的位置保持一致。测试后恢复并启动正式签名包。
 - 拖拽、长按连发和上屏直触列入后续验收。详见[平台验证记录](../VALIDATION.md)。

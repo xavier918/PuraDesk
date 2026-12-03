@@ -130,6 +130,12 @@ export function shortcutsFor(applicationId: string): ApplicationShortcuts | unde
       return { applicationId, name: 'WPS Office', hints: [SAVE, FIND] };
     case 'ynote-desktop':
       return { applicationId, name: '有道云笔记', hints: [SETTINGS] };
+    case 'com.tencent.xinWeChat':
+      return { applicationId, name: '微信', hints: [SETTINGS] };
+    case 'com.tencent.WeWorkMac':
+      return { applicationId, name: '企业微信', hints: [
+        shortcut('打开全局搜索', '⇧⌘F', 'KeyF', SHIFT_COMMAND, ShortcutIcon.Search), SETTINGS
+      ] };
     default:
       return undefined;
   }
